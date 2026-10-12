@@ -30,6 +30,7 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -122,6 +123,41 @@ class DatadogSdkPluginTest {
 
         // Then
         assertThat(sessionId).isNull()
+    }
+
+    @Test
+    fun `M return the typed RUM session sample rate W getRumSessionSampleRate`(
+        @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
+    ) {
+        // Given
+        val rumContext = mockk<RumContext> {
+            every { sessionSampleRate } returns fakeSampleRate
+        }
+        val context = mockk<DatadogContext> {
+            every { featuresContext } returns mapOf(
+                Feature.RUM_FEATURE_NAME to mapOf(FeatureContextKeys.RUM_CONTEXT to rumContext)
+            )
+        }
+
+        // When
+        val sampleRate = DatadogSdkPlugin.getRumSessionSampleRate(context)
+
+        // Then
+        assertThat(sampleRate).isEqualTo(fakeSampleRate)
+    }
+
+    @Test
+    fun `M return null W getRumSessionSampleRate {no typed RUM context}`() {
+        // Given
+        val context = mockk<DatadogContext> {
+            every { featuresContext } returns emptyMap()
+        }
+
+        // When
+        val sampleRate = DatadogSdkPlugin.getRumSessionSampleRate(context)
+
+        // Then
+        assertThat(sampleRate).isNull()
     }
 
     @Test

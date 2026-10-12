@@ -70,6 +70,9 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
 
         fun getRumSessionId(context: DatadogContext): String? =
             context.featuresContext[Feature.RUM_FEATURE_NAME]?.rumContext()?.sessionId
+
+        fun getRumSessionSampleRate(context: DatadogContext): Float? =
+            context.featuresContext[Feature.RUM_FEATURE_NAME]?.rumContext()?.sessionSampleRate
     }
 
     data class ConfigurationTelemetryOverrides(
