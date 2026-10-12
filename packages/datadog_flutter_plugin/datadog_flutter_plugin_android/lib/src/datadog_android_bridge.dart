@@ -2153,6 +2153,42 @@ extension DatadogSdkPlugin$Companion$$Methods on DatadogSdkPlugin$Companion {
       _$datadogContext.pointer,
     ).object<jni$_.JString?>();
   }
+
+  static final _id_getRumSessionSampleRate = DatadogSdkPlugin$Companion._class
+      .instanceMethodId(
+        r'getRumSessionSampleRate',
+        r'(Lcom/datadog/android/api/context/DatadogContext;)Ljava/lang/Float;',
+      );
+
+  static final _getRumSessionSampleRate =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
+              )
+            >
+          >('globalEnv_CallObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `public fun getRumSessionSampleRate(context: com.datadog.android.api.context.DatadogContext): kotlin.Float?`
+  /// The returned object must be released after use, by calling the [release] method.
+  jni$_.JFloat? getRumSessionSampleRate(DatadogContext datadogContext) {
+    final _$$selfRef = reference;
+    final _$datadogContext = datadogContext.reference;
+    return _getRumSessionSampleRate(
+      _$$selfRef.pointer,
+      _id_getRumSessionSampleRate.pointer,
+      _$datadogContext.pointer,
+    ).object<jni$_.JFloat?>();
+  }
 }
 
 final class $DatadogSdkPlugin$Companion$Type$

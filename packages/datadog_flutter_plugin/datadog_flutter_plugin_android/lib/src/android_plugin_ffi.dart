@@ -17,6 +17,9 @@ class AndroidDatadogFlutterPlugin {
       final sessionId = companion
           .getRumSessionId(javaContext)
           ?.toDartString(releaseOriginal: true);
+      final sessionSampleRate = companion
+          .getRumSessionSampleRate(javaContext)
+          ?.use((rate) => rate.doubleValue());
       final accountInfo = javaContext.accountInfo?..releasedBy(arena);
       final userInfo = javaContext.userInfo..releasedBy(arena);
 
@@ -24,6 +27,7 @@ class AndroidDatadogFlutterPlugin {
         sessionId: sessionId,
         accountId: accountInfo?.id.toDartString(releaseOriginal: true),
         userId: userInfo.id?.toDartString(releaseOriginal: true),
+        sessionSampleRate: sessionSampleRate,
       );
     });
   }
