@@ -162,6 +162,8 @@ internal class DefaultFlutterSessionReplayFeatureTest {
         every { mockCore.updateFeatureContext(any(), any(), captureLambda()) } answers {
             lambda<(MutableMap<String, Any?>) -> Unit>().invoke(context)
         }
+        every { mockCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME) } returns null
+        feature.registerSessionReplayContext()
 
         // When
         feature.setReplayConfiguration(42.5, false)

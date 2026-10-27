@@ -101,6 +101,7 @@ internal class FlutterSessionReplayBridgeTest {
         every { sessionId } returns "session-id"
         every { viewId } returns fakeViewId
         every { viewTimestampOffset } returns 0L
+        every { sessionSampleRate } returns 100f
     }
 
     // region Enabling
