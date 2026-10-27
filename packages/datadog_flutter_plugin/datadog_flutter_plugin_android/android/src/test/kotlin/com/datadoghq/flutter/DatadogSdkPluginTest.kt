@@ -23,12 +23,15 @@ import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.context.UserInfo
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.configuration.BatchProcessingLevel
 import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.UploadFrequency
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
+import com.datadog.android.log.Logs
 import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.rum.GlobalRumMonitor
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -42,6 +45,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify as mockkVerify
 import io.mockk.verifyOrder
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -155,6 +159,40 @@ class DatadogSdkPluginTest {
 
         // When
         val sampleRate = DatadogSdkPlugin.getRumSessionSampleRate(context)
+
+        // Then
+        assertThat(sampleRate).isNull()
+    }
+
+    @Test
+    fun `M return the tracing sample rate W getTraceSampleRate`(
+        @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
+    ) {
+        // Given
+        val context = mockk<DatadogContext> {
+            every { featuresContext } returns mapOf(
+                Feature.TRACING_FEATURE_NAME to mapOf(
+                    TracingContextFeature.TRACE_SAMPLE_RATE_KEY to fakeSampleRate
+                )
+            )
+        }
+
+        // When
+        val sampleRate = DatadogSdkPlugin.getTraceSampleRate(context)
+
+        // Then
+        assertThat(sampleRate).isEqualTo(fakeSampleRate)
+    }
+
+    @Test
+    fun `M return null W getTraceSampleRate {no tracing context}`() {
+        // Given
+        val context = mockk<DatadogContext> {
+            every { featuresContext } returns emptyMap()
+        }
+
+        // When
+        val sampleRate = DatadogSdkPlugin.getTraceSampleRate(context)
 
         // Then
         assertThat(sampleRate).isNull()
@@ -555,6 +593,31 @@ class DatadogSdkPluginTest {
 
         // THEN
         io.mockk.verify(exactly = 1) { Log.e(DATADOG_FLUTTER_TAG, MESSAGE_INVALID_REINITIALIZATION) }
+    }
+
+
+    @Test
+    fun `M publish the trace sample rate W attachToExisting { RUM enabled natively }`() {
+        // GIVEN
+        val mockCore = mockk<FeatureSdkCore>(relaxed = true)
+        every { mockCore.getFeature(Feature.TRACING_FEATURE_NAME) } returns null
+        mockkStatic(Datadog::class, Logs::class, GlobalRumMonitor::class)
+        every { Datadog.isInitialized() } returns true
+        every { Logs.isEnabled(any()) } returns false
+        every { GlobalRumMonitor.isRegistered(any()) } returns true
+        every { Datadog.getInstance() } returns mockCore
+        val methodCall = MethodCall("attachToExisting", mapOf("traceSampleRate" to 37.0))
+
+        // WHEN
+        try {
+            plugin.onMethodCall(methodCall, mock<MethodChannel.Result>())
+
+            // THEN
+            mockkVerify { mockCore.registerFeature(match { it is TracingContextFeature }) }
+            mockkVerify { mockCore.updateFeatureContext(Feature.TRACING_FEATURE_NAME, true, any()) }
+        } finally {
+            unmockkStatic(Datadog::class, Logs::class, GlobalRumMonitor::class)
+        }
     }
 
 //    @Test
