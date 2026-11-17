@@ -15,6 +15,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.InternalSdkCore
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -41,7 +42,7 @@ class CoreContextReaderTest {
     // Stands in for the SDK core: each context read runs on [executor], like the context thread.
     private fun coreReading(readContext: () -> DatadogContext?): InternalSdkCore {
         val core = mockk<InternalSdkCore>()
-        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
+        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME, Feature.TRACING_FEATURE_NAME)) } answers {
             executor.submit(Callable { readContext() })
         }
         return core
@@ -52,6 +53,22 @@ class CoreContextReaderTest {
         readContext: () -> DatadogContext?
     ): CoreContextReader {
         return CoreContextReader(coreReading(readContext), timeoutMs)
+    }
+
+    @Test
+    fun `M request the RUM and tracing contexts W read()`() {
+        // Given
+        val core = coreReading { mockk() }
+
+        // When
+        CoreContextReader(core, timeoutMs = 1_000).read()
+
+        // Then - Dart reads the session from RUM and the trace sample rate from tracing
+        verify {
+            core.getDatadogContextFuture(
+                setOf(Feature.RUM_FEATURE_NAME, Feature.TRACING_FEATURE_NAME)
+            )
+        }
     }
 
     @Test
@@ -208,7 +225,7 @@ class CoreContextReaderTest {
         // Given
         var reject = false
         val core = mockk<InternalSdkCore>()
-        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
+        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME, Feature.TRACING_FEATURE_NAME)) } answers {
             if (reject) null else executor.submit(Callable<DatadogContext?> { earlierContext })
         }
         val reader = CoreContextReader(core, 1_000)
