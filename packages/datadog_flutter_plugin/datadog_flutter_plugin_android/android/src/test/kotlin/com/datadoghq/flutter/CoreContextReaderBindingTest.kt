@@ -36,7 +36,7 @@ class CoreContextReaderBindingTest {
 
     private fun coreReturning(context: DatadogContext): InternalSdkCore {
         val core = mockk<InternalSdkCore>()
-        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
+        every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME, Feature.TRACING_FEATURE_NAME)) } answers {
             CompletableFuture.completedFuture(context)
         }
         return core

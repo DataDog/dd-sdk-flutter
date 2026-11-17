@@ -83,7 +83,7 @@ internal class CoreContextReader(
                     // Keep the earlier context.
                 }
             }
-            val future = core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME))
+            val future = core.getDatadogContextFuture(CONTEXT_FEATURES)
             pendingRead = future
             return future
         }
@@ -98,5 +98,9 @@ internal class CoreContextReader(
 
     companion object {
         internal const val DEFAULT_TIMEOUT_MS = 100L
+
+        // RUM supplies the session ID and session sample rate; tracing supplies the trace sample
+        // rate, from native tracing or Flutter's [TracingContextFeature] stand-in.
+        internal val CONTEXT_FEATURES = setOf(Feature.RUM_FEATURE_NAME, Feature.TRACING_FEATURE_NAME)
     }
 }
