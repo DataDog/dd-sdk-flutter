@@ -16,7 +16,8 @@ import '../web_helpers.dart';
 /// The Browser SDK keeps changes to a fixed set of fields, so only these are
 /// copied back to the event: the view name, URL and referrer, `context`, the
 /// action target name, the resource URL, and the error message, stack,
-/// fingerprint and resource URL.
+/// fingerprint and resource URL. The Browser SDK ignores null for these
+/// fields, so a field the mapper sets to null is sent as an empty string.
 ///
 /// Events of a type without a mapper are not converted to Dart. If a mapper
 /// throws, or an event can't be read, the event is sent unmapped.
@@ -76,73 +77,68 @@ final class RumWebEventMapper {
   }
 
   bool _mapView(JSObject event) {
-    final mapper = _viewEventMapper;
-    if (mapper == null) return true;
-
-    final mapped = mapper(RumViewEvent.fromJson(event._toDart()));
-    final view = mapped.view;
-    event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+    if (_viewEventMapper case final mapper?) {
+      final mapped = mapper(RumViewEvent.fromJson(event._toDart()));
+      final view = mapped.view;
+      event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+    }
     return true;
   }
 
   bool _mapAction(JSObject event) {
-    final mapper = _actionEventMapper;
-    if (mapper == null) return true;
+    if (_actionEventMapper case final mapper?) {
+      final mapped = mapper(RumActionEvent.fromJson(event._toDart()));
+      if (mapped == null) return false;
 
-    final mapped = mapper(RumActionEvent.fromJson(event._toDart()));
-    if (mapped == null) return false;
-
-    final view = mapped.view;
-    event._writeCommon(mapped.context, view.name, view.url, view.referrer);
-    event
-        ._child('action')
-        ?._child('target')
-        ?._setString('name', mapped.action.target?.name);
+      final view = mapped.view;
+      event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+      event
+          ._child('action')
+          ?._child('target')
+          ?._setString('name', mapped.action.target?.name);
+    }
     return true;
   }
 
   bool _mapResource(JSObject event) {
-    final mapper = _resourceEventMapper;
-    if (mapper == null) return true;
+    if (_resourceEventMapper case final mapper?) {
+      final mapped = mapper(RumResourceEvent.fromJson(event._toDart()));
+      if (mapped == null) return false;
 
-    final mapped = mapper(RumResourceEvent.fromJson(event._toDart()));
-    if (mapped == null) return false;
-
-    final view = mapped.view;
-    event._writeCommon(mapped.context, view?.name, view?.url, view?.referrer);
-    event._child('resource')?._setString('url', mapped.resource.url);
+      final view = mapped.view;
+      event._writeCommon(mapped.context, view?.name, view?.url, view?.referrer);
+      event._child('resource')?._setString('url', mapped.resource.url);
+    }
     return true;
   }
 
   bool _mapError(JSObject event) {
-    final mapper = _errorEventMapper;
-    if (mapper == null) return true;
+    if (_errorEventMapper case final mapper?) {
+      final mapped = mapper(RumErrorEvent.fromJson(event._toDart()));
+      if (mapped == null) return false;
 
-    final mapped = mapper(RumErrorEvent.fromJson(event._toDart()));
-    if (mapped == null) return false;
-
-    final view = mapped.view;
-    event._writeCommon(mapped.context, view.name, view.url, view.referrer);
-    if (event._child('error') case final error?) {
-      final mappedError = mapped.error;
-      error
-        .._setString('message', mappedError.message)
-        .._setString('stack', mappedError.stack)
-        .._setString('fingerprint', mappedError.fingerprint);
-      error._child('resource')?._setString('url', mappedError.resource?.url);
+      final view = mapped.view;
+      event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+      if (event._child('error') case final error?) {
+        final mappedError = mapped.error;
+        error
+          .._setString('message', mappedError.message)
+          .._setString('stack', mappedError.stack)
+          .._setString('fingerprint', mappedError.fingerprint);
+        error._child('resource')?._setString('url', mappedError.resource?.url);
+      }
     }
     return true;
   }
 
   bool _mapLongTask(JSObject event) {
-    final mapper = _longTaskEventMapper;
-    if (mapper == null) return true;
+    if (_longTaskEventMapper case final mapper?) {
+      final mapped = mapper(RumLongTaskEvent.fromJson(event._toDart()));
+      if (mapped == null) return false;
 
-    final mapped = mapper(RumLongTaskEvent.fromJson(event._toDart()));
-    if (mapped == null) return false;
-
-    final view = mapped.view;
-    event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+      final view = mapped.view;
+      event._writeCommon(mapped.context, view.name, view.url, view.referrer);
+    }
     return true;
   }
 }
@@ -152,9 +148,14 @@ extension on JSObject {
 
   JSObject? _child(String key) => getProperty<JSObject?>(key.toJS);
 
+  /// Sets the string at [key]. A null [value] replaces an existing string
+  /// with an empty one, because the Browser SDK ignores null for string
+  /// fields. A missing field stays missing.
   void _setString(String key, String? value) {
-    if (value != null) {
+    if (value case final value?) {
       setProperty(key.toJS, value.toJS);
+    } else if (getProperty<JSAny?>(key.toJS).isA<JSString>()) {
+      setProperty(key.toJS, ''.toJS);
     }
   }
 

@@ -45,7 +45,8 @@ void main() {
         '"page_states":[{"state":"active","start":0}],"document_version":2},'
         '"application":{"id":"00000000-0000-0000-0000-000000000000"},'
         '"date":1795938168545,"source":"flutter",'
-        '"view":{"url":"http://localhost:8080/","referrer":"",'
+        '"view":{"url":"http://localhost:8080/",'
+        '"referrer":"http://localhost:8080/?token=secret",'
         '"id":"cd3db767-863d-4590-9c1b-0f0bc7319b30","name":"FirstView",'
         '"action":{"count":1},"frustration":{"count":0},'
         '"cumulative_layout_shift":0,"first_byte":4100000,'
@@ -316,6 +317,62 @@ void main() {
       expect(mapper.beforeSend(event, null), isTrue);
 
       expect(stringAt(event, ['view', 'name']), 'RenamedView');
+    });
+  });
+
+  group('clears fields set to null', () {
+    final clearedFields =
+        <String, (String event, RumWebEventMapper Function(), List<String>)>{
+          'view name': (
+            'view',
+            () => createMapper(viewEventMapper: (e) => e..view.name = null),
+            ['view', 'name'],
+          ),
+          'view referrer': (
+            'view',
+            () => createMapper(viewEventMapper: (e) => e..view.referrer = null),
+            ['view', 'referrer'],
+          ),
+          'error stack': (
+            'error',
+            () => createMapper(errorEventMapper: (e) => e..error.stack = null),
+            ['error', 'stack'],
+          ),
+          'error fingerprint': (
+            'error',
+            () => createMapper(
+              errorEventMapper: (e) => e..error.fingerprint = null,
+            ),
+            ['error', 'fingerprint'],
+          ),
+          'error resource URL': (
+            'network error',
+            () =>
+                createMapper(errorEventMapper: (e) => e..error.resource = null),
+            ['error', 'resource', 'url'],
+          ),
+        };
+    for (final MapEntry(key: name, value: (eventName, create, path))
+        in clearedFields.entries) {
+      test('sends an empty $name', () {
+        final event = _jsonParse(browserEvents[eventName]!);
+        expect(stringAt(event, path), isNotEmpty);
+
+        expect(create().beforeSend(event, null), isTrue);
+
+        expect(stringAt(event, path), '');
+      });
+    }
+
+    test('leaves a missing field missing', () {
+      final mapper = createMapper(
+        errorEventMapper: (e) => e..error.stack = null,
+      );
+      final event = _jsonParse(browserEvents['network error']!);
+
+      expect(mapper.beforeSend(event, null), isTrue);
+
+      expect(stringAt(event, ['error', 'stack']), isNull);
     });
   });
 
