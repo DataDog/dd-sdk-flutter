@@ -16,10 +16,24 @@ import 'package:test/test.dart';
 
 const _peekDomain = 'peek';
 
+final class _TrackedEvaluationHook extends HookAdapter {
+  final List<bool> tracked;
+
+  _TrackedEvaluationHook(this.tracked);
+
+  @override
+  void finallyAfter(
+    HookContext context,
+    FlagEvaluationDetails<Object> details,
+    HookHints hints,
+  ) => tracked.add(DatadogProvider.isTrackedEvaluation(details));
+}
+
 void main() {
   late OpenFeatureAPI api;
   late List<http.Request> requests;
   late List<ExposureEvaluation> hookEvaluations;
+  late List<bool> trackedEvaluations;
 
   const datadogConfig = DatadogFlagsConfig(
     clientToken: 'client-token',
@@ -109,10 +123,14 @@ void main() {
     api = createIsolatedOpenFeatureAPI();
     requests = [];
     hookEvaluations = [];
+    trackedEvaluations = [];
     await api.setEvaluationContextAndWait(
       EvaluationContext(targetingKey: 'user-1', attributes: {'plan': 'pro'}),
     );
-    api.addHooks([ExposureHook(hookEvaluations.add)]);
+    api.addHooks([
+      ExposureHook(hookEvaluations.add),
+      _TrackedEvaluationHook(trackedEvaluations),
+    ]);
   });
 
   tearDown(() => api.shutdown());
@@ -127,7 +145,7 @@ void main() {
     await api.shutdown();
 
     expect(details.value, isTrue);
-    expect(details.flagMetadata, isNot(contains('__dd_track_evaluations')));
+    expect(trackedEvaluations, [true]);
     expect(hookEvaluations.single.isExposure, isTrue);
     expect(exposureEvents(), hasLength(1));
     expect(evaluationEvents(), hasLength(1));
@@ -162,7 +180,11 @@ void main() {
     await api.shutdown();
 
     expect(details.value, isTrue);
-    expect(details.flagMetadata['__dd_track_evaluations'], isFalse);
+    expect(trackedEvaluations, [false]);
+    expect(
+      details.flagMetadata.keys,
+      isNot(contains(startsWith('__dd_track'))),
+    );
     expect(hookEvaluations.single.isExposure, isTrue);
     expect(exposureEvents(), hasLength(1));
     expect(evaluationEvents(), isEmpty);
@@ -212,6 +234,7 @@ void main() {
       [for (final e in hookEvaluations) e.isCacheHit],
       [false, false, false],
     );
+    expect(trackedEvaluations, [false, false, true]);
     final exposure = exposureEvents().single;
     expect(exposure['flag'], {'key': 'flag'});
     expect((exposure['subject']! as Map)['id'], 'user-1');
@@ -238,6 +261,7 @@ void main() {
         await api.shutdown();
 
         expect(evaluationEvents(), hasLength(trackEvaluations ? 1 : 0));
+        expect(trackedEvaluations, [trackEvaluations]);
       });
     }
   }

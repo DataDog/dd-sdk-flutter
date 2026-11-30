@@ -257,7 +257,10 @@ the default provider, which records exposures and evaluations.
   provider. That evaluation records the exposure as usual.
 - With `trackEvaluations: false`, evaluations are not sent as evaluation
   telemetry, and `DatadogRumHook` from `datadog_flags_flutter` does not add
-  them to the RUM view.
+  them to the RUM view. To skip them in your own hooks, check
+  `DatadogProvider.isTrackedEvaluation(details)` in `finallyAfter`.
+  `DatadogRumHook` skips them only in a `datadog_flags_flutter` release with
+  the same option, so upgrade both packages together.
 
 These options can only turn tracking off. When `trackExposures` or
 `trackEvaluations` is `false` in `DatadogFlagsConfiguration`, a provider option

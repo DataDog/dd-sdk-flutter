@@ -3,13 +3,14 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'package:datadog_flags/datadog_flags.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 
 /// Adds successful OpenFeature evaluations to the active Datadog RUM view.
 ///
-/// Skips evaluations from a `DatadogProvider` created with
-/// `trackEvaluations: false`.
+/// Skips evaluations for which [DatadogProvider.isTrackedEvaluation] is
+/// false, which are those of a provider created with `trackEvaluations: false`.
 ///
 /// Register with [OpenFeatureAPI.addHooks] and register again after shutdown.
 /// Client hooks apply only to that client object; [OpenFeatureAPI.getClient]
@@ -27,18 +28,9 @@ final class DatadogRumHook extends HookAdapter {
     HookHints hints,
   ) {
     if (details.errorCode != null || details.reason == 'ERROR') return;
-    // Set by a DatadogProvider created with trackEvaluations: false.
-    if (context.providerMetadata.name == _datadogProviderName &&
-        details.flagMetadata[_trackEvaluationsMetadata] == false) {
-      return;
-    }
+    if (!DatadogProvider.isTrackedEvaluation(details)) return;
     if (details.variant case final variant?) {
       _sdk.rum?.addFeatureFlagEvaluation(details.flagKey, variant);
     }
   }
 }
-
-// Mirror datadogProviderName and datadogInternalTrackEvaluationsMetadata in
-// datadog_flags.
-const _datadogProviderName = 'datadog';
-const _trackEvaluationsMetadata = '__dd_track_evaluations';

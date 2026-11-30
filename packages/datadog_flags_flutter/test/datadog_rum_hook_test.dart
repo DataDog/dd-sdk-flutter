@@ -3,9 +3,13 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'dart:convert';
+
 import 'package:datadog_flags_flutter/datadog_flags_flutter.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk_experimental.dart'
@@ -32,16 +36,15 @@ void main() {
   late _Rum rum;
   late OpenFeatureAPI api;
   late DatadogRumHook hook;
-  late _Provider provider;
 
   setUp(() async {
     final sdk = _Sdk();
     rum = _Rum();
     when(() => sdk.rum).thenReturn(rum);
-    provider = _Provider();
+    final provider = _Provider();
     when(
       () => provider.metadata,
-    ).thenReturn(const ProviderMetadata(name: 'datadog'));
+    ).thenReturn(const ProviderMetadata(name: 'test'));
     when(() => provider.resolveBooleanValue(any(), any(), any())).thenAnswer(
       (invocation) => switch (invocation.positionalArguments[0]) {
         'enabled' => ResolutionDetails(
@@ -61,12 +64,6 @@ void main() {
           reason: 'ERROR',
         ),
         'static' => ResolutionDetails(value: true, reason: 'STATIC'),
-        'untracked' => ResolutionDetails(
-          value: true,
-          variant: 'on',
-          reason: 'TARGETING_MATCH',
-          flagMetadata: {'__dd_track_evaluations': false},
-        ),
         _ => ResolutionDetails(
           value: invocation.positionalArguments[1] as bool,
           errorCode: ErrorCode.flagNotFound,
@@ -92,7 +89,6 @@ void main() {
     ('an error with a variant', 'error-with-variant', false),
     ('an ERROR reason with a variant', 'error-reason', false),
     ('a result without a variant', 'static', true),
-    ('an evaluation with tracking off', 'untracked', true),
   ]) {
     test('does not tag $name', () {
       final client = api.getClient()..addHooks([hook]);
@@ -102,15 +98,59 @@ void main() {
     });
   }
 
-  test('tags a tracking-off marker from another provider', () async {
-    when(
-      () => provider.metadata,
-    ).thenReturn(const ProviderMetadata(name: 'other'));
-    final client = api.getClient()..addHooks([hook]);
+  for (final trackEvaluations in [true, false]) {
+    test('${trackEvaluations ? 'tags' : 'does not tag'} a DatadogProvider '
+        'evaluation with trackEvaluations: $trackEvaluations', () async {
+      final configuration = DatadogFlagsConfiguration(
+        datadogConfig: const DatadogFlagsConfig(
+          clientToken: 'client-token',
+          env: 'test',
+          site: DatadogFlagsSite.us1,
+        ),
+        httpClient: MockClient(
+          (request) async => request.url.path == '/precompute-assignments'
+              ? http.Response(
+                  jsonEncode({
+                    'data': {
+                      'attributes': {
+                        'flags': {
+                          'enabled': {
+                            'allocationKey': 'allocation-a',
+                            'variationKey': 'on',
+                            'variationType': 'boolean',
+                            'variationValue': true,
+                            'reason': 'TARGETING_MATCH',
+                            'doLog': true,
+                          },
+                        },
+                      },
+                    },
+                  }),
+                  200,
+                )
+              : http.Response('{}', 202),
+        ),
+      );
+      await api.setEvaluationContextAndWait(
+        EvaluationContext(targetingKey: 'user-1'),
+      );
+      await api.setProviderForDomainAndWait(
+        'datadog',
+        DatadogProvider.fromConfiguration(
+          configuration,
+          trackEvaluations: trackEvaluations,
+        ),
+      );
+      final client = api.getClient('datadog')..addHooks([hook]);
 
-    expect(client.getBooleanValue('untracked', false), isTrue);
-    verify(() => rum.addFeatureFlagEvaluation('untracked', 'on')).called(1);
-  });
+      expect(client.getBooleanValue('enabled', false), isTrue);
+      if (trackEvaluations) {
+        verify(() => rum.addFeatureFlagEvaluation('enabled', 'on')).called(1);
+      } else {
+        verifyZeroInteractions(rum);
+      }
+    });
+  }
 
   test('does not tag an evaluation that a later after hook fails', () {
     api.addHooks([_ThrowingAfterHook()]);

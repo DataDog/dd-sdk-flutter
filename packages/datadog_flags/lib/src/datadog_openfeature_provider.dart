@@ -108,9 +108,9 @@ final class DatadogProvider
   /// telemetry.
   ///
   /// When false, evaluations through this provider are not aggregated or sent
-  /// to the flag evaluation intake, and `DatadogRumHook` from
-  /// `datadog_flags_flutter` does not add them to the active RUM view. Flag
-  /// values are unchanged.
+  /// to the flag evaluation intake, and [isTrackedEvaluation] returns false
+  /// for them, so `DatadogRumHook` from `datadog_flags_flutter` does not add
+  /// them to the active RUM view. Flag values are unchanged.
   ///
   /// This option can only narrow
   /// [DatadogFlagsConfiguration.trackEvaluations]: when that is false,
@@ -143,8 +143,18 @@ final class DatadogProvider
   /// wrappers that skip these hooks, leave the exposure unrecorded.
   @override
   late final List<openfeature.Hook> hooks = List.unmodifiable([
-    _ExposureAdmissionHook(_exposureFrames),
+    _ExposureAdmissionHook(_exposureFrames, trackEvaluations: trackEvaluations),
   ]);
+
+  /// Whether hooks that report evaluations, such as `DatadogRumHook`, should
+  /// report [details].
+  ///
+  /// Returns false for evaluations of a provider created with
+  /// `trackEvaluations: false`, and true for all other evaluations. Call it
+  /// from a `finallyAfter` hook with the details that the hook receives.
+  static bool isTrackedEvaluation(
+    openfeature.FlagEvaluationDetails<Object> details,
+  ) => _untrackedEvaluations[details] == null;
 
   @override
   openfeature.ProviderMetadata get metadata =>
@@ -846,9 +856,7 @@ final class DatadogProvider
     // Without an exposure, the provider hook records nothing: no intake
     // event, no cache entry, and no exposure verdict for ExposureHook.
     final exposure = trackExposures ? resolution.exposure : null;
-    final details = trackEvaluations
-        ? resolution.details
-        : _untrackedEvaluation(resolution.details);
+    final details = resolution.details;
     if (exposure == null) return details;
     // Without a frame from the provider hook, nothing records the exposure.
     if (_exposureFrames.lastOrNull case final frame?
@@ -865,21 +873,6 @@ final class DatadogProvider
         ...details.flagMetadata,
         datadogInternalDoLogMetadata: true,
         splitSerialIdMetadata: ?exposure.assignment.serialId,
-      },
-    );
-  }
-
-  static FlagDetails<T> _untrackedEvaluation<T>(FlagDetails<T> details) {
-    if (details.error != null) return details;
-    return FlagDetails(
-      key: details.key,
-      value: details.value,
-      variant: details.variant,
-      reason: details.reason,
-      error: details.error,
-      flagMetadata: {
-        ...details.flagMetadata,
-        datadogInternalTrackEvaluationsMetadata: false,
       },
     );
   }
@@ -988,12 +981,20 @@ final class _ExposureFrame {
   _ExposureFrame(this.flagKey);
 }
 
+// OpenFeature passes the same details instance to every finally hook of one
+// evaluation, and the provider hook runs first.
+final Expando<bool> _untrackedEvaluations = Expando(
+  'datadog untracked evaluations',
+);
+
 final class _ExposureAdmissionHook extends openfeature.HookAdapter {
   static const _frameKey = 'datadog.exposureFrame';
 
   final List<_ExposureFrame> _frames;
+  final bool _trackEvaluations;
 
-  _ExposureAdmissionHook(this._frames);
+  _ExposureAdmissionHook(this._frames, {required bool trackEvaluations})
+    : _trackEvaluations = trackEvaluations;
 
   @override
   void before(openfeature.HookContext context, openfeature.HookHints hints) {
@@ -1009,6 +1010,7 @@ final class _ExposureAdmissionHook extends openfeature.HookAdapter {
     openfeature.HookHints hints,
   ) {
     markDatadogEvaluation(details);
+    if (!_trackEvaluations) _untrackedEvaluations[details] = true;
     final frame = context.hookData.remove(_frameKey);
     if (frame is! _ExposureFrame) return;
     _frames.remove(frame);
