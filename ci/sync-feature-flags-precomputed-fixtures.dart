@@ -470,7 +470,8 @@ Future<void> run(List<String> args, {Directory? root}) async {
   stdout.writeln(
     'Feature flags precomputed fixtures: $commit; $count files; pin changed=$changed',
   );
-  final output = Platform.environment['GITHUB_OUTPUT'];
+  // The CI update job reads these shell assignments.
+  final output = Platform.environment['FEATURE_FLAGS_FIXTURES_OUTPUT'];
   if (output != null)
     File(output).writeAsStringSync(
       'changed=$changed\nsource_commit=$commit\nfixture_count=$count\n',

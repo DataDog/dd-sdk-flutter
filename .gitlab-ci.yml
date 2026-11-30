@@ -196,6 +196,9 @@ build-flutter:
     - !reference [.pre-tart, script]
     - pushd tools/releaser && dart pub get && dart test && popd
     - (cd tools/ci && dart test)
+    - dart test test/ci/sync_feature_flags_precomputed_fixtures_test.dart
+    # `melos prepare` fetched the pinned fixtures; check them without the network.
+    - dart run ci/sync-feature-flags-precomputed-fixtures.dart --verify
     - melos dartfmt_check
     - melos run analyze:dart
     - melos run unit_test:flutter
@@ -644,6 +647,65 @@ push-release-trigger-tag:
     - git push origin "$TAG_NAME"
   after_script:
     - dd-octo-sts --disable-tracing revoke --token "$(cat /tmp/gh-token.txt)"
+
+# Feature flags precomputed fixtures
+#
+# Moves the ffe-system-test-data pin to upstream `main` and opens a draft PR
+# when fixture content changed. It runs in the nightly schedule pipeline and,
+# as a manual job, in web pipelines on `develop`. The GitHub token comes from
+# .github/chainguard/self.feature-flags-precomputed-fixtures.sts.yaml, and the
+# job requests it only when the pin changed. The PR runs normal SDK CI.
+feature-flags-fixtures-update:
+  stage: build
+  needs: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
+      when: manual
+      allow_failure: true
+  # Same runner as prepare-release: dd-octo-sts, gh and commit-headless all need to be present.
+  tags:
+    - macos:sequoia
+    - specific:true
+  id_tokens:
+    DDOCTOSTS_ID_TOKEN:
+      aud: dd-octo-sts
+  variables:
+    UPDATE_BRANCH_PREFIX: automation/feature-flags-precomputed-fixtures-
+    UPDATE_TITLE: 'FFL-3568: Update feature flags precomputed fixtures'
+    TOKEN_FILE: /tmp/feature-flags-fixtures-gh-token-$CI_JOB_ID.txt
+  script:
+    - dart pub get
+    - export FEATURE_FLAGS_FIXTURES_OUTPUT="$(mktemp)"
+    - dart run ci/sync-feature-flags-precomputed-fixtures.dart --update --ref main
+    - . "$FEATURE_FLAGS_FIXTURES_OUTPUT"
+    - ': "${changed:?The importer did not report whether the pin changed}"'
+    - |
+      if [ "$changed" != true ]; then
+        echo 'The fixture pin did not change.'
+        exit 0
+      fi
+    - dd-octo-sts --disable-tracing token --scope DataDog/dd-sdk-flutter --policy self.feature-flags-precomputed-fixtures > "$TOKEN_FILE"
+    - export GITHUB_TOKEN=$(cat "$TOKEN_FILE")
+    # Open update PRs are found by branch, so title edits can't cause duplicates.
+    - |
+      existing=$(gh pr list --repo DataDog/dd-sdk-flutter --state open --base develop --limit 200 --json headRefName --jq "[.[] | select(.headRefName | startswith(\"$UPDATE_BRANCH_PREFIX\"))] | length")
+      if [ "$existing" != 0 ]; then
+        echo 'An update PR is already open. Merge or close it before the next update.'
+        exit 0
+      fi
+    - branch="${UPDATE_BRANCH_PREFIX}${CI_PIPELINE_ID}"
+    - git checkout -B "$branch" "$CI_COMMIT_SHA"
+    - git config user.name "dd-octo-sts[bot]"
+    - git config user.email "200755185+dd-octo-sts[bot]@users.noreply.github.com"
+    - git commit -m "$UPDATE_TITLE" -- ci/feature-flags-precomputed-fixtures.json
+    # This repo requires signed commits, so commit-headless re-creates the commit through the GitHub API.
+    - git rev-list --reverse "$CI_COMMIT_SHA..HEAD" | commit-headless push -T DataDog/dd-sdk-flutter --branch "$branch" --head-sha "$CI_COMMIT_SHA" --create-branch
+    - sed "s/SOURCE_COMMIT/$source_commit/g" ci/feature-flags-precomputed-fixtures-pr.md > /tmp/feature-flags-precomputed-pr.md
+    - gh pr create --repo DataDog/dd-sdk-flutter --draft --base develop --head "$branch" --title "$UPDATE_TITLE" --body-file /tmp/feature-flags-precomputed-pr.md
+  after_script:
+    # Revoke the token if the job requested one.
+    - if [ -s "$TOKEN_FILE" ]; then dd-octo-sts --disable-tracing revoke --token "$(cat "$TOKEN_FILE")"; rm -f "$TOKEN_FILE"; fi
 
 # Notify
 

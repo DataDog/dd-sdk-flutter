@@ -291,11 +291,12 @@ Use `--update --source <local-checkout> --ref <commit>` to test an upstream fixt
 
 ### Automatic fixture updates
 
-The weekly `Feature flags precomputed fixtures` workflow opens a draft update PR that moves the pin when fixture content changes.
-It runs only in `DataDog/dd-sdk-flutter`, not in forks.
-It requests a short-lived write token restricted to the default branch and this workflow, and only when the pin changed.
-If it cannot open the PR, it deletes the update branch.
+The `feature-flags-fixtures-update` GitLab job opens a draft update PR that moves the pin when fixture content changes.
+It runs in the nightly schedule pipeline on `develop`. To run it at another time, start a pipeline on `develop` from the GitLab UI and start the manual job.
+It requests a short-lived GitHub write token only when the pin changed.
+The token policy accepts only schedule and web pipelines on `develop`.
+If the job cannot open the PR, it keeps the update branch. Open the PR from that branch, or delete the branch.
 A PR that changes only the pin runs the fixture tests in normal SDK CI.
 It waits when an update PR is already open. Normal SDK CI must pass before the update PR merges.
 Merge the upstream fixture contract before merging its consumer PRs.
-The update workflow never merges or publishes an SDK release.
+The update job never merges or publishes an SDK release.
