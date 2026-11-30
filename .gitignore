@@ -30,7 +30,9 @@ tools/ci/venv
 ndk_crash_reports_v2/
 ndk_crash_reports_intermediary_v2/
 .fvm/
-# Flutter generates these for the macOS apps when Swift Package Manager is disabled.
+# Flutter generates these when Swift Package Manager is disabled.
+**/ios/Podfile
+**/ios/Podfile.lock
 **/macos/Podfile
 **/macos/Podfile.lock
 .build

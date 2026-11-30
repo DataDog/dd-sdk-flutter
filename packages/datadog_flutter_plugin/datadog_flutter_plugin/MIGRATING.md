@@ -20,7 +20,7 @@ CocoaPods is no longer supported. The Datadog iOS SDK stopped publishing to Coco
 
 If you embed Flutter in an existing iOS app (add-to-app), CocoaPods module embedding (`install_all_flutter_pods`, `flutter build ios-framework`) can no longer include the Datadog packages. Use `flutter build swift-package` instead, which requires Flutter 3.44 or later. See the [hybrid app example](https://github.com/DataDog/dd-sdk-flutter/tree/develop/examples/native-hybrid-app) for a working setup.
 
-If you build for Android, web, or desktop on Linux or Windows from a project with an `ios/` folder, use Flutter 3.41 or later. Earlier versions fail `flutter pub get` because Swift Package Manager can't be enabled without Xcode.
+If you run `flutter pub get` on Linux or Windows in a project that has an `ios/` or `macos/` folder (for example, to build for Android, web, or desktop), use Flutter 3.41 or later. Earlier versions fail `flutter pub get` because Swift Package Manager can't be enabled without Xcode.
 
 ## RUM Changes
 
