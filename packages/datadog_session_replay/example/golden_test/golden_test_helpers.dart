@@ -2,6 +2,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2025-Present Datadog, Inc.
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
@@ -16,6 +17,13 @@ import '../../test/capture/simple_test_capture.dart';
 import 'snapshot_renderer.dart';
 
 typedef TestActions = Future<void> Function();
+
+/// Where the golden images are, relative to this folder.
+///
+/// The images are git-ignored: they're stored in
+/// DataDog/dd-mobile-session-replay-snapshots, and only the pointers to them
+/// in `_snapshots_/pointers` are committed. See `tools/sr_snapshots.sh`.
+const goldensPath = '_snapshots_/png';
 
 /// Tolerant file comparator pulled directly from the documentation
 /// for goldens.  Allows a certain amount of tolerance on golden images,
@@ -39,6 +47,22 @@ class _TolerantGoldenFileComparator extends LocalFileComparator {
   /// It is expected to be between 0 and 1. Where 0 is no difference (the same image)
   /// and 1 is the maximum difference (completely different images).
   final double _precisionTolerance;
+
+  @override
+  Future<List<int>> getGoldenBytes(Uri golden) async {
+    final file = File.fromUri(basedir.resolveUri(golden));
+    if (!file.existsSync()) {
+      throw FlutterError(
+        'Golden file ${file.path} does not exist. Goldens are stored in '
+        'DataDog/dd-mobile-session-replay-snapshots: run '
+        '`melos sr_snapshots:pull` to download them, or '
+        '`flutter test golden_test --update-goldens` then '
+        '`melos sr_snapshots:push` to add a new one.',
+      );
+    }
+    return file.readAsBytes();
+  }
+
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {
     final ComparisonResult result = await GoldenFileComparator.compareLists(
@@ -95,7 +119,7 @@ Future<void> snapshotTest(
   final goldenName = tester.testDescription.toLowerSnakeCase();
   await expectLater(
     find.byType(CustomPaint),
-    matchesGoldenFile('goldens/$goldenName.png'),
+    matchesGoldenFile('$goldensPath/$goldenName.png'),
   );
 }
 

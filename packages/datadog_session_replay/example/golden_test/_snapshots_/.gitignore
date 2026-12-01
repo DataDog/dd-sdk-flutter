@@ -1,0 +1,3 @@
+# The images are stored in DataDog/dd-mobile-session-replay-snapshots.
+# Only the pointers to them are committed. See tools/sr_snapshots.sh.
+**/*.png
