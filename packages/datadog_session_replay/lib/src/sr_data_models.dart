@@ -16,7 +16,6 @@ T? _ifChanged<T>(T? current, T? old) => current == old ? null : current;
 
 /// What the processor needs to send a wireframe as an incremental update.
 extension WireframeMutations on SRWireframe {
-
   bool isDifferent(SRWireframe old) => this != old;
 
   /// The update that turns [old] into this wireframe, with only the
