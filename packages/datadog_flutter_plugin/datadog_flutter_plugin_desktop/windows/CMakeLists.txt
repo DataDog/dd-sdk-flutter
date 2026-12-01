@@ -17,15 +17,25 @@ FetchContent_MakeAvailable(dd-sdk-cpp)
 
 FetchContent_GetProperties(dd-sdk-cpp SOURCE_DIR _DD_SRC_DIR)
 
-# Auto-patch ::CreateDirectoryW name collision on Windows
-set(_FS_WIN "${_DD_SRC_DIR}/src/datadog/impl/core/storage/filesystem_windows.cpp")
-if(EXISTS "${_FS_WIN}")
-  file(READ "${_FS_WIN}" _FS_CONTENT)
-  string(REPLACE
-    "const BOOL result = CreateDirectoryW(path.Get(), nullptr);"
-    "const BOOL result = ::CreateDirectoryW(path.Get(), nullptr);"
-    _FS_PATCHED "${_FS_CONTENT}")
-  file(WRITE "${_FS_WIN}" "${_FS_PATCHED}")
+# Flutter builds with UNICODE defined, so <windows.h> renames
+# WindowsFilesystem::CreateDirectory to CreateDirectoryW, and the unqualified
+# Win32 call inside it resolves to the member. Qualify the call. Fails if the
+# file or call is not found, so the patch can't silently stop applying.
+set(_FS_WIN "${_DD_SRC_DIR}/src/core/datadog/impl/core/storage/filesystem_windows.cpp")
+set(_FS_CALL "const BOOL result = CreateDirectoryW(path.Get(), nullptr);")
+set(_FS_PATCHED_CALL "const BOOL result = ::CreateDirectoryW(path.Get(), nullptr);")
+if(NOT EXISTS "${_FS_WIN}")
+  message(FATAL_ERROR "dd-sdk-cpp patch target not found: ${_FS_WIN}")
+endif()
+file(READ "${_FS_WIN}" _FS_CONTENT)
+string(FIND "${_FS_CONTENT}" "${_FS_PATCHED_CALL}" _FS_PATCHED_POS)
+if(_FS_PATCHED_POS EQUAL -1)
+  string(FIND "${_FS_CONTENT}" "${_FS_CALL}" _FS_CALL_POS)
+  if(_FS_CALL_POS EQUAL -1)
+    message(FATAL_ERROR "dd-sdk-cpp patch no longer applies to ${_FS_WIN}")
+  endif()
+  string(REPLACE "${_FS_CALL}" "${_FS_PATCHED_CALL}" _FS_CONTENT "${_FS_CONTENT}")
+  file(WRITE "${_FS_WIN}" "${_FS_CONTENT}")
 endif()
 
 set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
