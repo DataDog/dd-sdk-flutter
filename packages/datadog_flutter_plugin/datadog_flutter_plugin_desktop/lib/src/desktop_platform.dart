@@ -101,129 +101,130 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
     }
 
     _core = using((arena) {
-      final cfg = arena<dd_core_config>();
-      _sdk.dd_core_config_init(
-        cfg,
+      final cfg = _sdk.dd_core_config_create(
         configuration.clientToken.toNativeChar(allocator: arena),
         configuration.service.toNativeChar(allocator: arena),
         configuration.env.toNativeChar(allocator: arena),
       );
+      try {
+        // Although `flutter run` will output stderr under normal conditions, it
+        // will not forward that output to other processes (like `flutter test`)
+        // or to IDEs. For that reason we override the diagnostic output of the C++
+        // SDK and set the threshold to match the SDK verbosity at initialization time.
+        _sdk.dd_core_config_set_diagnostic_threshold(
+          cfg,
+          _verbosityToC(internalLogger.sdkVerbosity),
+        );
 
-      // Although `flutter run` will output stderr under normal conditions, it
-      // will not forward that output to other processes (like `flutter test`)
-      // or to IDEs. For that reason we override the diagnostic output of the C++
-      // SDK and set the threshold to match the SDK verbosity at initialization time.
-      _sdk.dd_core_config_set_diagnostic_threshold(
-        cfg,
-        _verbosityToC(internalLogger.sdkVerbosity),
-      );
-
-      // Don't bother overriding diagnostic output outside of kDebugMode, as we don't
-      // want t to print outside of debug mode.
-      if (kDebugMode) {
-        _pluginLib = _openPluginLibrary(internalLogger);
-        if (_pluginLib case final pluginLib?) {
-          try {
-            _pluginFree = pluginLib
-                .lookupFunction<_DdFlutterFreeNative, _DdFlutterFreeDart>(
-                  'dd_flutter_free',
-                );
-            _diagnosticCallable =
-                ffi.NativeCallable<_DiagnosticCallbackNative>.listener(
-                  _onDiagnostic,
-                );
-            pluginLib.lookupFunction<_SetListenerNative, _SetListenerDart>(
-              'dd_flutter_set_diagnostic_listener',
-            )(_diagnosticCallable!.nativeFunction);
-            final handler = pluginLib
-                .lookup<ffi.NativeFunction<_DiagnosticHandlerNative>>(
-                  'dd_flutter_diagnostic_handler',
-                );
-            _sdk.dd_core_config_set_diagnostic_handler(cfg, handler);
-          } catch (e, st) {
-            internalLogger.warn("Could not setup SDK diagnostic logging.");
-            internalLogger.sendToDatadog(
-              "Error setting up SDK diagnostic logging: $e",
-              st,
-              e.runtimeType.toString(),
-            );
+        // Don't bother overriding diagnostic output outside of kDebugMode, as we don't
+        // want t to print outside of debug mode.
+        if (kDebugMode) {
+          _pluginLib = _openPluginLibrary(internalLogger);
+          if (_pluginLib case final pluginLib?) {
+            try {
+              _pluginFree = pluginLib
+                  .lookupFunction<_DdFlutterFreeNative, _DdFlutterFreeDart>(
+                    'dd_flutter_free',
+                  );
+              _diagnosticCallable =
+                  ffi.NativeCallable<_DiagnosticCallbackNative>.listener(
+                    _onDiagnostic,
+                  );
+              pluginLib.lookupFunction<_SetListenerNative, _SetListenerDart>(
+                'dd_flutter_set_diagnostic_listener',
+              )(_diagnosticCallable!.nativeFunction);
+              final handler = pluginLib
+                  .lookup<ffi.NativeFunction<_DiagnosticHandlerNative>>(
+                    'dd_flutter_diagnostic_handler',
+                  );
+              _sdk.dd_core_config_set_diagnostic_handler(cfg, handler);
+            } catch (e, st) {
+              internalLogger.warn("Could not setup SDK diagnostic logging.");
+              internalLogger.sendToDatadog(
+                "Error setting up SDK diagnostic logging: $e",
+                st,
+                e.runtimeType.toString(),
+              );
+            }
           }
         }
-      }
 
-      _sdk.dd_core_config_set_site(cfg, _siteToC(configuration.site));
+        _sdk.dd_core_config_set_site(cfg, _siteToC(configuration.site));
 
-      if (storagePath != null) {
-        _sdk.dd_core_config_set_application_storage_path(
-          cfg,
-          storagePath.toNativeChar(allocator: arena),
-        );
-      }
+        if (storagePath != null) {
+          _sdk.dd_core_config_set_application_storage_path(
+            cfg,
+            storagePath.toNativeChar(allocator: arena),
+          );
+        }
 
-      final additionalConfig = configuration.additionalConfig;
+        final additionalConfig = configuration.additionalConfig;
 
-      final source = additionalConfig[DatadogConfigKey.source] as String?;
-      if (source != null) {
-        _sdk.dd_core_config_internal_set_source(
-          cfg,
-          source.toNativeChar(allocator: arena),
-        );
-      }
-      final sdkVersion =
-          additionalConfig[DatadogConfigKey.sdkVersion] as String?;
-      if (sdkVersion != null) {
-        _sdk.dd_core_config_internal_set_sdk_version(
-          cfg,
-          sdkVersion.toNativeChar(allocator: arena),
-        );
-      }
-      final version =
-          configuration.versionTag ??
-          additionalConfig[DatadogConfigKey.version] as String?;
-      if (version != null) {
-        _sdk.dd_core_config_set_version(
-          cfg,
-          version.toNativeChar(allocator: arena),
-        );
-      }
-      final variant =
-          configuration.flavor ??
-          additionalConfig[DatadogConfigKey.variant] as String?;
-      if (variant != null) {
-        _sdk.dd_core_config_set_variant(
-          cfg,
-          variant.toNativeChar(allocator: arena),
-        );
-      }
-      if (configuration.batchSize != null) {
-        _sdk.dd_core_config_set_batch_size(
-          cfg,
-          _batchSizeToC(configuration.batchSize!),
-        );
-      }
-      if (configuration.uploadFrequency != null) {
-        _sdk.dd_core_config_set_upload_frequency(
-          cfg,
-          _uploadFreqToC(configuration.uploadFrequency!),
-        );
-      }
-      if (configuration.batchProcessingLevel != null) {
-        _sdk.dd_core_config_set_batch_processing_level(
-          cfg,
-          _batchLevelToC(configuration.batchProcessingLevel!),
-        );
-      }
-      final customEndpoint =
-          configuration.rumConfiguration?.customEndpoint ??
-          configuration.loggingConfiguration?.customEndpoint;
-      if (customEndpoint != null) {
-        _sdk.dd_core_config_internal_set_custom_endpoint_url(
-          cfg,
-          _toEndpointBase(customEndpoint).toNativeChar(allocator: arena),
-        );
-      }
+        final source = additionalConfig[DatadogConfigKey.source] as String?;
+        if (source != null) {
+          _sdk.dd_core_config_internal_set_source(
+            cfg,
+            source.toNativeChar(allocator: arena),
+          );
+        }
+        final sdkVersion =
+            additionalConfig[DatadogConfigKey.sdkVersion] as String?;
+        if (sdkVersion != null) {
+          _sdk.dd_core_config_internal_set_sdk_version(
+            cfg,
+            sdkVersion.toNativeChar(allocator: arena),
+          );
+        }
+        final version =
+            configuration.versionTag ??
+            additionalConfig[DatadogConfigKey.version] as String?;
+        if (version != null) {
+          _sdk.dd_core_config_set_version(
+            cfg,
+            version.toNativeChar(allocator: arena),
+          );
+        }
+        final variant =
+            configuration.flavor ??
+            additionalConfig[DatadogConfigKey.variant] as String?;
+        if (variant != null) {
+          _sdk.dd_core_config_set_variant(
+            cfg,
+            variant.toNativeChar(allocator: arena),
+          );
+        }
+        if (configuration.batchSize != null) {
+          _sdk.dd_core_config_set_batch_size(
+            cfg,
+            _batchSizeToC(configuration.batchSize!),
+          );
+        }
+        if (configuration.uploadFrequency != null) {
+          _sdk.dd_core_config_set_upload_frequency(
+            cfg,
+            _uploadFreqToC(configuration.uploadFrequency!),
+          );
+        }
+        if (configuration.batchProcessingLevel != null) {
+          _sdk.dd_core_config_set_batch_processing_level(
+            cfg,
+            _batchLevelToC(configuration.batchProcessingLevel!),
+          );
+        }
+        final customEndpoint =
+            configuration.rumConfiguration?.customEndpoint ??
+            configuration.loggingConfiguration?.customEndpoint;
+        if (customEndpoint != null) {
+          _sdk.dd_core_config_internal_set_custom_endpoint_url(
+            cfg,
+            _toEndpointBase(customEndpoint).toNativeChar(allocator: arena),
+          );
+        }
 
-      return _sdk.dd_core_create(cfg, _consentToC(trackingConsent));
+        return _sdk.dd_core_create(cfg, _consentToC(trackingConsent));
+      } finally {
+        _sdk.dd_core_config_destroy(cfg);
+      }
     });
 
     if (_core == null || _core!.address == 0) {
@@ -243,22 +244,24 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
 
     if (configuration.rumConfiguration case final rumConfig?) {
       rum = using((arena) {
-        final cfg = arena<dd_rum_config>();
-        _sdk.dd_rum_config_init(
-          cfg,
+        final cfg = _sdk.dd_rum_config_create(
           rumConfig.applicationId.toNativeChar(allocator: arena),
         );
-        if (rumConfig.sessionSamplingRate != 100.0) {
-          _sdk.dd_rum_config_set_session_sample_rate(
+        try {
+          if (rumConfig.sessionSamplingRate != 100.0) {
+            _sdk.dd_rum_config_set_session_sample_rate(
+              cfg,
+              rumConfig.sessionSamplingRate.toDouble(),
+            );
+          }
+          _sdk.dd_rum_config_set_track_anonymous_user(
             cfg,
-            rumConfig.sessionSamplingRate.toDouble(),
+            rumConfig.trackAnonymousUser,
           );
+          return _sdk.dd_rum_init(_core!, cfg);
+        } finally {
+          _sdk.dd_rum_config_destroy(cfg);
         }
-        _sdk.dd_rum_config_set_track_anonymous_user(
-          cfg,
-          rumConfig.trackAnonymousUser,
-        );
-        return _sdk.dd_rum_init(_core!, cfg);
       });
     }
 

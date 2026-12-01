@@ -2,11 +2,11 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2025-Present Datadog, Inc.
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:datadog_flutter_plugin_desktop/src/desktop_data_directory.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 /// A literal backslash, spelled out to avoid escaping noise in Windows paths.
 final _bs = String.fromCharCode(0x5C);
@@ -113,23 +113,10 @@ void main() {
       expect(validateStoragePath('/data/a\u0000b', windows: false), isNotNull);
     });
 
-    test('rejects paths longer than the SDK limit', () {
-      // Segments stay under the per-name limit; only the total length varies.
-      String pathOfLength(int length) =>
-          '/${'a' * 200}/${'a' * 200}/${'a' * (length - 403)}';
-      final ok = pathOfLength(maxStoragePathLength);
-      final tooLong = pathOfLength(maxStoragePathLength + 1);
-      expect(utf8.encode(ok).length, maxStoragePathLength);
-      expect(validateStoragePath(ok, windows: false), isNull);
-      expect(validateStoragePath(tooLong, windows: false), isNotNull);
-    });
-
-    test('counts length in bytes', () {
-      // Each 'é' is two bytes in UTF-8.
-      final segment = 'é' * 100;
-      final tooLong = '/$segment/$segment/$segment';
-      expect(tooLong.length, lessThan(maxStoragePathLength));
-      expect(validateStoragePath(tooLong, windows: false), isNotNull);
+    test('accepts long paths made of valid directory names', () {
+      final segment = 'a' * maxPathComponentLength;
+      final path = '/$segment/$segment/$segment/$segment';
+      expect(validateStoragePath(path, windows: false), isNull);
     });
 
     test('rejects directory names that are too long for the platform', () {
@@ -291,7 +278,7 @@ void main() {
       expect(suggest(_astral * 128), isNull);
     });
 
-    test('returns null when the result is longer than the SDK limit', () {
+    test('returns long paths', () {
       final longHome = '/${'a' * 200}/${'b' * 200}';
       expect(
         suggestDesktopDataDirectory(
@@ -299,15 +286,7 @@ void main() {
           windows: false,
           environment: {'HOME': longHome},
         ),
-        isNull,
-      );
-      expect(
-        suggestDesktopDataDirectory(
-          'myapp',
-          windows: false,
-          environment: {'HOME': longHome},
-        ),
-        isNotNull,
+        p.posix.join(longHome, '.local', 'share', 'c' * 150),
       );
     });
 

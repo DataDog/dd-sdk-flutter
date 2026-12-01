@@ -66,6 +66,12 @@ void main() {
     originalRumPlatform = DdRumPlatform.instance;
     sdk = MockSdkFfi();
     platform = DatadogDesktopPlatform(sdk);
+    when(
+      () => sdk.dd_core_config_create(any(), any(), any()),
+    ).thenReturn(ffi.Pointer<dd_core_config_t>.fromAddress(0x4000));
+    when(
+      () => sdk.dd_rum_config_create(any()),
+    ).thenReturn(ffi.Pointer<dd_rum_config_t>.fromAddress(0x5000));
     when(() => sdk.dd_core_create(any(), any())).thenReturn(core);
     when(() => sdk.dd_logging_init(any())).thenReturn(logging);
     when(() => sdk.dd_rum_init(any(), any())).thenReturn(rum);
