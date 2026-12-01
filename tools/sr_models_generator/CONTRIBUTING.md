@@ -27,8 +27,8 @@ Types are named `type_prefix` + the schema title without the prefixes in
 title after their owner and property (`SRMetaRecord` + `data` ->
 `SRMetaRecordData`).
 
-`type_renames` in `sr_models_generator.yaml` keeps the names of the
-hand-written Flutter models. A rename's key is a generated name, or a schema
+`type_renames` in `sr_models_generator.yaml` keeps the names the
+`datadog_session_replay` code uses. A rename's key is a generated name, or a schema
 location (`file#pointer`, as error messages print it) to rename a single
 schema. A rename that matches no type is an error.
 

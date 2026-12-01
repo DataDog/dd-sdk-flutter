@@ -48,7 +48,7 @@ void _renderShape(
   SRShapeStyle? shapeStyle,
 ) {
   final cornerRadius = shapeStyle != null
-      ? Radius.circular(shapeStyle.cornerRadius)
+      ? Radius.circular(shapeStyle.cornerRadius ?? 0)
       : Radius.zero;
   if (border case final border?) {
     final paint = Paint()
@@ -59,8 +59,9 @@ void _renderShape(
   }
 
   if (shapeStyle case final style?) {
-    if (style.backgroundColor != srTransparentColorString) {
-      final color = _colorFromHexString(style.backgroundColor);
+    if (style.backgroundColor case final backgroundColor?
+        when backgroundColor != srTransparentColorString) {
+      final color = _colorFromHexString(backgroundColor);
       final paint = Paint()
         ..style = PaintingStyle.fill
         ..color = color;
@@ -75,10 +76,10 @@ extension ShapeWireframeRendering on SRShapeWireframe {
     if (clip case final clip?) {
       canvas.clipRect(
         Rect.fromLTRB(
-          clip.left.toDouble(),
-          clip.top.toDouble(),
-          clip.right.toDouble(),
-          clip.bottom.toDouble(),
+          (clip.left ?? 0).toDouble(),
+          (clip.top ?? 0).toDouble(),
+          (clip.right ?? 0).toDouble(),
+          (clip.bottom ?? 0).toDouble(),
         ),
       );
     }
@@ -95,10 +96,10 @@ extension TextWireframeRendering on SRTextWireframe {
     if (clip case final clip?) {
       canvas.clipRect(
         Rect.fromLTRB(
-          clip.left.toDouble(),
-          clip.top.toDouble(),
-          clip.right.toDouble(),
-          clip.bottom.toDouble(),
+          (clip.left ?? 0).toDouble(),
+          (clip.top ?? 0).toDouble(),
+          (clip.right ?? 0).toDouble(),
+          (clip.bottom ?? 0).toDouble(),
         ),
       );
     }

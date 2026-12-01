@@ -385,7 +385,7 @@ void main() {
           records: [
             SRIncrementalSnapshotRecord(
               data: SRIncrementalMutationData(
-                adds: [SRIntrementalAdd(wireframe: mockShape)],
+                adds: [SRIncrementalAdd(wireframe: mockShape)],
                 removes: [SRIncrementalRemove(id: 0)],
                 updates: [],
               ),

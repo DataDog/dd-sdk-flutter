@@ -12,7 +12,7 @@ The Session Replay plugin uses FFI over Method Channels in order to better utili
 
 ### Toolchain requirement for running `build_runner`
 
-This package depends on `objective_c`, which ships a native build hook (`hook/build.dart`). Starting with Dart 3.10, `dart compile` refuses to AOT-compile any script whose package graph contains a build hook, and `build_runner` compiles its build script with `dart compile aot-snapshot`. As a result, running `dart run build_runner build` in this package (for example, to regenerate `lib/src/sr_data_models.g.dart` after changing a `json_serializable` model) fails with a generic `Failed to compile build script` error on Dart 3.10.x.
+This package depends on `objective_c`, which ships a native build hook (`hook/build.dart`). Starting with Dart 3.10, `dart compile` refuses to AOT-compile any script whose package graph contains a build hook, and `build_runner` compiles its build script with `dart compile aot-snapshot`. As a result, running `dart run build_runner build` in this package (for example, to regenerate `lib/src/generated/sr_data_models.g.dart` after regenerating the models) fails with a generic `Failed to compile build script` error on Dart 3.10.x.
 
 This restriction was relaxed in **Dart 3.11.0 / Flutter 3.41.0**. If you need to run `build_runner` in this package, make sure you're on Flutter 3.41.0 or later.
 
