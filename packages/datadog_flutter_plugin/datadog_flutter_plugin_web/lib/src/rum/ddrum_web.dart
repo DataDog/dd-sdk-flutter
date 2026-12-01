@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import '../js_types.dart';
 import '../web_helpers.dart';
 import 'raw_events.dart';
+import 'rum_web_event_mapper.dart';
 import 'rum_web_plugin.dart';
 
 class DdRumWeb extends DdRumPlatform {
@@ -41,6 +42,7 @@ class DdRumWeb extends DdRumPlatform {
 
     _webPlugin = RumWebPluginImpl();
     final plugins = [createRumWebPluginJs(_webPlugin!)].toJS;
+    final eventMapper = RumWebEventMapper(rumConfiguration, logger);
 
     DD_RUM?.init(
       _RumInitOptions(
@@ -84,6 +86,7 @@ class DdRumWeb extends DdRumPlatform {
         trackingConsent: trackingConsent.webValue(),
         compressIntakeRequests: false,
         plugins: plugins,
+        beforeSend: eventMapper.hasMappers ? eventMapper.beforeSend.toJS : null,
         variant: configuration.flavor,
         source: 'flutter',
         sessionPersistence:
@@ -626,6 +629,7 @@ extension type _RumInitOptions._(JSObject _) implements JSObject {
   external factory _RumInitOptions({
     JSArray allowedTracingUrls,
     String applicationId,
+    JSFunction? beforeSend,
     String clientToken,
     bool compressIntakeRequests,
     // ignore: unused_element_parameter

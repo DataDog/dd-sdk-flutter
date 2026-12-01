@@ -256,26 +256,51 @@ class DatadogRumConfiguration {
 
   /// A function that allows you to modify or drop specific [RumViewEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer and to `context`
+  /// are sent. Changes to other fields are ignored. Setting one of these fields
+  /// to `null` sends an empty string, because the Browser SDK ignores `null`.
   RumViewEventMapper? viewEventMapper;
 
   /// A function that allows you to modify or drop specific [RumActionEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the action target name are sent. Changes to other fields are ignored.
+  /// Setting one of these fields to `null` sends an empty string, because the
+  /// Browser SDK ignores `null`.
   RumActionEventMapper? actionEventMapper;
 
   /// A function that allows you to modify or drop specific [RumResourceEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the resource URL are sent. Changes to other fields are ignored. Setting
+  /// one of these fields to `null` sends an empty string, because the Browser
+  /// SDK ignores `null`.
   RumResourceEventMapper? resourceEventMapper;
 
-  /// A function that allows you to modify or drop specific [RumResourceEvent]s
+  /// A function that allows you to modify or drop specific [RumErrorEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the error message, stack, fingerprint and resource URL are sent. Changes
+  /// to other fields are ignored. Setting one of these fields to `null` sends
+  /// an empty string, because the Browser SDK ignores `null`.
   RumErrorEventMapper? errorEventMapper;
 
   /// A function that allows you to modify or drop specific [RumLongTaskEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer and to `context`
+  /// are sent. Changes to other fields are ignored. Setting one of these fields
+  /// to `null` sends an empty string, because the Browser SDK ignores `null`.
   RumLongTaskEventMapper? longTaskEventMapper;
 
   /// A function that allows you to modify or drop specific
   /// [RumVitalOperationEvent]s before they are sent to Datadog.
+  ///
+  /// Not supported on Web, where it is ignored.
   RumVitalOperationEventMapper? vitalOperationStepEventMapper;
 
   /// Captures HTTP request and response headers from intercepted requests and
