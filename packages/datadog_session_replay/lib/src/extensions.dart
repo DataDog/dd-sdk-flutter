@@ -28,4 +28,8 @@ extension SafeDouble on double {
     }
     return fallback;
   }
+
+  /// This value if it is finite, otherwise [fallback]: JSON cannot encode
+  /// NaN or infinity.
+  double finiteOr([double fallback = 0]) => isFinite ? this : fallback;
 }
