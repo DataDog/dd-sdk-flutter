@@ -29,6 +29,15 @@ the complexities of the monorepo. To start with the repo, run the following comm
 dart pub global activate melos
 ```
 
+iOS and macOS builds require Flutter's Swift Package Manager integration. Flutter 3.44
+and later enable it by default, but the repository's iOS and macOS scripts require the
+setting to be explicit. Set it before running `melos bootstrap`, which otherwise adds
+CocoaPods integration to the apps on earlier Flutter versions:
+
+```bash
+flutter config --enable-swift-package-manager
+```
+
 Next, at the root of the repository, bootstrap melos:
 
 ```bash
@@ -50,6 +59,15 @@ variables `DD_CLIENT_TOKEN` and `DD_APPLICATION_ID` for most test apps, and
 
 If you need to switch environments frequently, you can use `melos generate_env` to
 only generate the environment files, without re-running other prepare steps.
+
+### iOS and macOS
+
+The iOS and macOS melos scripts check that Swift Package Manager is enabled with scripts
+in `tools/ci`, so fetch that package's dependencies before running them:
+
+```bash
+(cd tools/ci && dart pub get)
+```
 
 ## Code Style
 
