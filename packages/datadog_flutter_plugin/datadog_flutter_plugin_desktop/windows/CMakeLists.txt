@@ -40,13 +40,14 @@ endif()
 
 set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
 
-# Shim DLL: bridges the C SDK's synchronous diagnostic handler to Dart's
-# async NativeCallable.listener. Dart loads this by path at runtime via
-# DynamicLibrary.open(). Flutter's runner CMake copies it to the output dir
-# automatically alongside ddsdkcpp.dll.
+# Shim DLL: bridges C SDK callbacks (diagnostics, RUM context) to Dart. Dart
+# loads this by path at runtime via DynamicLibrary.open(). Flutter's
+# runner CMake copies it to the output dir automatically alongside ddsdkcpp.dll.
 add_library(${PLUGIN_NAME} SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/plugin_stub.cpp"
 )
+
+target_link_libraries(${PLUGIN_NAME} PRIVATE ddsdkcpp)
 
 set_target_properties(${PLUGIN_NAME} PROPERTIES
   CXX_STANDARD 17

@@ -16,13 +16,14 @@ FetchContent_MakeAvailable(dd-sdk-cpp)
 
 set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
 
-# Shim .so: bridges the C SDK's synchronous diagnostic handler to Dart's
-# async NativeCallable.listener. Dart loads this by path at runtime via
-# DynamicLibrary.open(). Flutter's runner CMake copies it to the output dir
-# automatically alongside libddsdkcpp.so.
+# Shim .so: bridges C SDK callbacks (diagnostics, RUM context) to Dart. Dart
+# loads this by path at runtime via DynamicLibrary.open(). Flutter's
+# runner CMake copies it to the output dir automatically alongside libddsdkcpp.so.
 add_library(${PLUGIN_NAME} SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/plugin_stub.cpp"
 )
+
+target_link_libraries(${PLUGIN_NAME} PRIVATE ddsdkcpp)
 
 set_target_properties(${PLUGIN_NAME} PROPERTIES
   CXX_STANDARD 17
