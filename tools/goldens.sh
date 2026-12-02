@@ -6,11 +6,11 @@
 # Pulls or pushes the Session Replay golden images, stored in
 # DataDog/dd-mobile-session-replay-snapshots like dd-sdk-ios' snapshots.
 #
-# Only a pointer per image is committed here: `_snapshots_/pointers/<name>.png.json`,
+# Only a pointer per image is committed here: `goldens/pointers/<name>.png.json`,
 # containing `{"hash":"<sha1>"}`. The image is at `flutter/goldens/<sha1>.png`
-# on the `snapshots` branch, and is copied to the git-ignored `_snapshots_/png/<name>.png`.
+# on the `snapshots` branch, and is copied to the git-ignored `goldens/png/<name>.png`.
 #
-# Usage: tools/sr_snapshots.sh pull|push
+# Usage: tools/goldens.sh pull|push
 #   pull: replaces the local images with the ones the pointers reference.
 #   push: uploads the new local images and rewrites the pointers. Commit them afterwards.
 #
@@ -18,8 +18,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SNAPSHOTS="$ROOT/packages/datadog_session_replay/example/golden_test/_snapshots_"
-REPO="${SR_SNAPSHOTS_CLONE:-$ROOT/../dd-mobile-session-replay-snapshots}"
+GOLDENS="$ROOT/packages/datadog_session_replay/example/golden_test/goldens"
+REPO="${GOLDENS_CLONE:-$ROOT/../dd-mobile-session-replay-snapshots}"
 BRANCH=snapshots
 REMOTE="$REPO/flutter/goldens"
 
@@ -57,52 +57,52 @@ sha1() {
 }
 
 pull() {
-  if [ ! -d "$SNAPSHOTS/pointers" ]; then
-    echo "❌ No pointers in $SNAPSHOTS/pointers." >&2
+  if [ ! -d "$GOLDENS/pointers" ]; then
+    echo "❌ No pointers in $GOLDENS/pointers." >&2
     exit 1
   fi
-  rm -rf "$SNAPSHOTS/png"
+  rm -rf "$GOLDENS/png"
   local count=0
   while IFS= read -r -d '' pointer; do
-    local name=${pointer#"$SNAPSHOTS/pointers/"}
+    local name=${pointer#"$GOLDENS/pointers/"}
     name=${name%.json}
     local hash
     hash=$(sed -E 's/.*"hash":"([0-9a-f]+)".*/\1/' "$pointer")
     local image="$REMOTE/$hash.${name##*.}"
     if [ ! -f "$image" ]; then
-      echo "❌ No image for $name ($hash). Whoever changed its pointer must run \`melos sr_snapshots:push\`." >&2
+      echo "❌ No image for $name ($hash). Whoever changed its pointer must run \`melos goldens:push\`." >&2
       exit 1
     fi
-    mkdir -p "$(dirname "$SNAPSHOTS/png/$name")"
-    cp "$image" "$SNAPSHOTS/png/$name"
+    mkdir -p "$(dirname "$GOLDENS/png/$name")"
+    cp "$image" "$GOLDENS/png/$name"
     count=$((count + 1))
-  done < <(find "$SNAPSHOTS/pointers" -type f -name '*.json' -print0)
+  done < <(find "$GOLDENS/pointers" -type f -name '*.json' -print0)
   echo "✅ Pulled $count image(s)"
 }
 
 push() {
-  if [ -z "$(find "$SNAPSHOTS/png" -type f -not -path '*/.*' 2>/dev/null)" ]; then
-    echo "❌ No images in $SNAPSHOTS/png. Run \`melos sr_snapshots:pull\` or generate them first." >&2
+  if [ -z "$(find "$GOLDENS/png" -type f -not -path '*/.*' 2>/dev/null)" ]; then
+    echo "❌ No images in $GOLDENS/png. Run \`melos goldens:pull\` or generate them first." >&2
     exit 1
   fi
   # Every committed golden must have a local image, so a partial set of images
   # can't drop pointers. To remove a golden, delete its pointer too.
   local missing=0
   while IFS= read -r -d '' pointer; do
-    local name=${pointer#"$SNAPSHOTS/pointers/"}
+    local name=${pointer#"$GOLDENS/pointers/"}
     name=${name%.json}
-    if [ ! -f "$SNAPSHOTS/png/$name" ]; then
+    if [ ! -f "$GOLDENS/png/$name" ]; then
       echo "❌ No local image for $name." >&2
       missing=$((missing + 1))
     fi
-  done < <(find "$SNAPSHOTS/pointers" -type f -name '*.json' -print0 2>/dev/null)
+  done < <(find "$GOLDENS/pointers" -type f -name '*.json' -print0 2>/dev/null)
   if [ "$missing" -gt 0 ]; then
-    echo "Run \`melos sr_snapshots:pull\` first. To remove a golden, delete its pointer too." >&2
+    echo "Run \`melos goldens:pull\` first. To remove a golden, delete its pointer too." >&2
     exit 1
   fi
-  rm -rf "$SNAPSHOTS/pointers"
+  rm -rf "$GOLDENS/pointers"
   while IFS= read -r -d '' image; do
-    local name=${image#"$SNAPSHOTS/png/"}
+    local name=${image#"$GOLDENS/png/"}
     local hash
     hash=$(sha1 "$image")
     local stored="$REMOTE/$hash.${name##*.}"
@@ -110,9 +110,9 @@ push() {
       mkdir -p "$(dirname "$stored")"
       cp "$image" "$stored"
     fi
-    mkdir -p "$(dirname "$SNAPSHOTS/pointers/$name")"
-    printf '{"hash":"%s"}' "$hash" > "$SNAPSHOTS/pointers/$name.json"
-  done < <(find "$SNAPSHOTS/png" -type f -not -path '*/.*' -print0)
+    mkdir -p "$(dirname "$GOLDENS/pointers/$name")"
+    printf '{"hash":"%s"}' "$hash" > "$GOLDENS/pointers/$name.json"
+  done < <(find "$GOLDENS/png" -type f -not -path '*/.*' -print0)
 
   git -C "$REPO" add -A
   local count
@@ -121,7 +121,7 @@ push() {
     git -C "$REPO" commit -q -S -m "Add $count Flutter file(s)"
     git -C "$REPO" push -q origin "$BRANCH"
   fi
-  echo "✅ Pushed $count new image(s). Commit the pointers in $SNAPSHOTS/pointers."
+  echo "✅ Pushed $count new image(s). Commit the pointers in $GOLDENS/pointers."
 }
 
 case "${1:-}" in

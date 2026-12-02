@@ -218,13 +218,13 @@ golden-test-flutter:
     DDOCTOSTS_ID_TOKEN:
       aud: dd-octo-sts
   before_script:
-    - dd-octo-sts --disable-tracing token --scope DataDog/dd-mobile-session-replay-snapshots --policy dd-sdk-flutter > /tmp/sr-snapshots-token.txt
+    - dd-octo-sts --disable-tracing token --scope DataDog/dd-mobile-session-replay-snapshots --policy dd-sdk-flutter > /tmp/goldens-token.txt
   script:
     - !reference [.pre-tart, script]
-    - GH_TOKEN=$(cat /tmp/sr-snapshots-token.txt) melos run sr_snapshots:pull
+    - GH_TOKEN=$(cat /tmp/goldens-token.txt) melos run goldens:pull
     - melos run golden_test:flutter
   after_script:
-    - dd-octo-sts --disable-tracing revoke --token "$(cat /tmp/sr-snapshots-token.txt)"
+    - dd-octo-sts --disable-tracing revoke --token "$(cat /tmp/goldens-token.txt)"
   artifacts:
     when: always
     expire_in: "30 days"

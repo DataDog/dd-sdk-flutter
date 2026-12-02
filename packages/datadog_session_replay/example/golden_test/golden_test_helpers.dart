@@ -22,8 +22,8 @@ typedef TestActions = Future<void> Function();
 ///
 /// The images are git-ignored: they're stored in
 /// DataDog/dd-mobile-session-replay-snapshots, and only the pointers to them
-/// in `_snapshots_/pointers` are committed. See `tools/sr_snapshots.sh`.
-const goldensPath = '_snapshots_/png';
+/// in `goldens/pointers` are committed. See `tools/goldens.sh`.
+const goldensPath = 'goldens/png';
 
 /// Tolerant file comparator pulled directly from the documentation
 /// for goldens.  Allows a certain amount of tolerance on golden images,
@@ -55,9 +55,9 @@ class _TolerantGoldenFileComparator extends LocalFileComparator {
       throw FlutterError(
         'Golden file ${file.path} does not exist. Goldens are stored in '
         'DataDog/dd-mobile-session-replay-snapshots: run '
-        '`melos sr_snapshots:pull` to download them, or '
+        '`melos goldens:pull` to download them, or '
         '`flutter test golden_test --update-goldens` then '
-        '`melos sr_snapshots:push` to add a new one.',
+        '`melos goldens:push` to add a new one.',
       );
     }
     return file.readAsBytes();
