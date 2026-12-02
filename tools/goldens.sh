@@ -7,7 +7,7 @@
 # DataDog/dd-mobile-session-replay-snapshots like dd-sdk-ios' snapshots.
 #
 # Only a pointer per image is committed here: `goldens/pointers/<name>.png.json`,
-# containing `{"hash":"<sha1>"}`. The image is at `flutter/goldens/<sha1>.png`
+# containing `{"hash":"<sha1>"}`. The image is at `flutter/<first hash char>/<sha1>.png`, like iOS,
 # on the `snapshots` branch, and is copied to the git-ignored `goldens/png/<name>.png`.
 #
 # Usage: tools/goldens.sh pull|push
@@ -21,7 +21,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GOLDENS="$ROOT/packages/datadog_session_replay/example/golden_test/goldens"
 REPO="${GOLDENS_CLONE:-$ROOT/../dd-mobile-session-replay-snapshots}"
 BRANCH=snapshots
-REMOTE="$REPO/flutter/goldens"
+REMOTE="$REPO/flutter"
 
 remote_git() {
   if [ -n "${GH_TOKEN:-}" ]; then
@@ -68,7 +68,7 @@ pull() {
     name=${name%.json}
     local hash
     hash=$(sed -E 's/.*"hash":"([0-9a-f]+)".*/\1/' "$pointer")
-    local image="$REMOTE/$hash.${name##*.}"
+    local image="$REMOTE/${hash:0:1}/$hash.${name##*.}"
     if [ ! -f "$image" ]; then
       echo "❌ No image for $name ($hash). Whoever changed its pointer must run \`melos goldens:push\`." >&2
       exit 1
@@ -105,7 +105,7 @@ push() {
     local name=${image#"$GOLDENS/png/"}
     local hash
     hash=$(sha1 "$image")
-    local stored="$REMOTE/$hash.${name##*.}"
+    local stored="$REMOTE/${hash:0:1}/$hash.${name##*.}"
     if [ ! -f "$stored" ]; then
       mkdir -p "$(dirname "$stored")"
       cp "$image" "$stored"
