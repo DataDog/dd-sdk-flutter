@@ -51,9 +51,10 @@ final class DatadogProvider
         openfeature.ProviderEventSource,
         openfeature.DomainScopedProvider,
         openfeature.ProviderHooks {
-  /// Metadata consumed by telemetry hooks to suppress automatic reporting.
+  /// Internal metadata key that Datadog telemetry hooks read to suppress
+  /// automatic reporting for an opted-out subject.
   static const evaluationTelemetryOptOutMetadata =
-      'datadog.evaluationTelemetryOptedOut';
+      '__dd_evaluation_telemetry_opted_out';
 
   /// OpenFeature flag metadata key containing the Datadog allocation key.
   static const allocationKeyMetadata = datadogAllocationKeyMetadata;
