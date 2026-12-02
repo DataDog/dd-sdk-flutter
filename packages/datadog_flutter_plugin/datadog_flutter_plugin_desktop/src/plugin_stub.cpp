@@ -65,9 +65,9 @@ DD_PLUGIN_EXPORT void dd_flutter_free(void* ptr) {
 
 // === RUM context ===
 
-// Latest values from the RUM context receiver. Every value is empty until the first
-// message arrives. After that, session_id is always set (all zeroes when there is no
-// sampled session), and user_id and account_id are empty when not set.
+// Latest values from the RUM context receiver. Empty strings mean "not set". The C SDK
+// reports an all-zero session ID when there is no sampled session, which is stored as
+// empty so trace sampling uses the trace ID instead of a constant session seed.
 struct dd_flutter_rum_context {
   std::mutex mutex;
   std::string session_id;
@@ -104,9 +104,12 @@ DD_PLUGIN_EXPORT void dd_flutter_rum_context_receiver(
     const dd_rum_context_message_t* message, void* userdata) {
   auto* context = static_cast<dd_flutter_rum_context*>(userdata);
   if (!context || !message) return;
-  char session_id_buffer[37];
-  dd_uuid_to_string(&message->session_id, session_id_buffer);
-  std::string session_id = session_id_buffer;
+  std::string session_id;
+  if (!dd_uuid_is_zero(&message->session_id)) {
+    char session_id_buffer[37];
+    dd_uuid_to_string(&message->session_id, session_id_buffer);
+    session_id = session_id_buffer;
+  }
   std::string user_id = message->user_id ? message->user_id : "";
   std::string account_id = message->account_id ? message->account_id : "";
 
