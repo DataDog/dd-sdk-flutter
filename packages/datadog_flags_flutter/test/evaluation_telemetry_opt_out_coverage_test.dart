@@ -17,17 +17,17 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockClient extends Mock implements DatadogFlagsClient {}
 
-const _key = 'dd_evaluation_telemetry_opt_out';
-
 void main() {
+  const key = FlagsEvaluationContext.evaluationTelemetryOptOutKey;
+
   setUpAll(() => registerFallbackValue(FlagsEvaluationContext.empty));
 
   // Only the exact key with boolean true opts out.
   for (final attributes in <Map<String, Object?>>[
     {'DD_EVALUATION_TELEMETRY_OPT_OUT': true},
-    {_key: '1'},
-    {_key: 'yes'},
-    {_key: 'TRUE'},
+    {key: '1'},
+    {key: 'yes'},
+    {key: 'TRUE'},
   ]) {
     test(
       'RUM is annotated unless exact key is boolean true: $attributes',
@@ -113,7 +113,7 @@ void main() {
       addRumFeatureFlagEvaluation: (key, value) => rum.add(value),
     );
     await client.initialize(
-      const FlagsEvaluationContext(targetingKey: 'u', attributes: {_key: true}),
+      const FlagsEvaluationContext(targetingKey: 'u', attributes: {key: true}),
     );
     client.getBooleanDetails(key: 'flag', defaultValue: false);
     expect(rum, isEmpty);
@@ -154,7 +154,7 @@ void main() {
         await client.initialize(
           FlagsEvaluationContext(
             targetingKey: 'u',
-            attributes: {_key: optedOut},
+            attributes: {key: optedOut},
           ),
         );
         client.getBooleanDetails(key: 'b', defaultValue: false);

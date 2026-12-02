@@ -15,20 +15,20 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-const _key = 'dd_evaluation_telemetry_opt_out';
-
 void main() {
+  const key = FlagsEvaluationContext.evaluationTelemetryOptOutKey;
+
   // Only the exact key with boolean true opts out.
   for (final attributes in <Map<String, Object?>>[
     {'DD_EVALUATION_TELEMETRY_OPT_OUT': true},
     {'Dd_Evaluation_Telemetry_Opt_Out': true},
-    {_key: '1'},
-    {_key: 'yes'},
-    {_key: 'TRUE'},
-    {_key: 'on'},
-    {_key: 1.0},
+    {key: '1'},
+    {key: 'yes'},
+    {key: 'TRUE'},
+    {key: 'on'},
+    {key: 1.0},
     {
-      _key: [true],
+      key: [true],
     },
   ]) {
     test('only exact key with boolean true suppresses: $attributes', () async {
@@ -62,7 +62,7 @@ void main() {
     await client.initialize(
       const FlagsEvaluationContext(
         targetingKey: 'user',
-        attributes: {_key: true},
+        attributes: {key: true},
       ),
     );
     client.getBooleanDetails(key: 'enabled', defaultValue: false);
@@ -86,7 +86,7 @@ void main() {
     await sdk.enable(configuration: intake.configuration(enabled: true));
     final client = sdk.sharedClient();
     await client.initialize(
-      const FlagsEvaluationContext(attributes: {_key: true}),
+      const FlagsEvaluationContext(attributes: {key: true}),
     );
     client.getBooleanDetails(key: 'enabled', defaultValue: false);
     await client.reset();
@@ -106,7 +106,7 @@ void main() {
       await client.initialize(
         const FlagsEvaluationContext(
           targetingKey: 'user',
-          attributes: {_key: true},
+          attributes: {key: true},
         ),
       );
       final details = switch (site) {

@@ -357,7 +357,19 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
         variant != null) {
       _addRumFeatureFlagEvaluation?.call(details.key, variant);
     }
-    return details;
+    if (!_evaluationTelemetryOptedOut || details.evaluationTelemetryOptedOut) {
+      return details;
+    }
+    // An unconfigured core does not know this client's opt-out decision.
+    return FlagDetails(
+      key: details.key,
+      value: details.value,
+      variant: details.variant,
+      reason: details.reason,
+      error: details.error,
+      evaluationTelemetryOptedOut: true,
+      flagMetadata: details.flagMetadata,
+    );
   }
 
   FlagDetails<T> _providerNotReady<T>({
