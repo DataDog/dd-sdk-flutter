@@ -41,14 +41,16 @@ void main() {
       intake.assignmentStatus = status;
       final pending = client.initialize(context(false, subject: 'B'));
       await intake.assignmentStarted.future;
-      expect(
-        client.getBooleanDetails(key: 'enabled', defaultValue: false).value,
-        isTrue,
-      );
-      expect(
-        client.getBooleanDetails(key: 'enabled', defaultValue: false).value,
-        isTrue,
-      );
+      // A targeting-key change withholds A's assignments while B loads.
+      for (var i = 0; i < 2; i++) {
+        final details = client.getBooleanDetails(
+          key: 'enabled',
+          defaultValue: false,
+        );
+        expect(details.value, isFalse);
+        expect(details.error, FlagEvaluationError.providerNotReady);
+        expect(details.evaluationTelemetryOptedOut, isTrue);
+      }
       release.complete();
       await pending;
       if (status == 200) {
@@ -59,7 +61,7 @@ void main() {
       }
       await sdk.disable();
       expect(intake.evaluationCount, status == 200 ? 1 : 0);
-      expect(intake.exposures, hasLength(status == 200 ? 2 : 1));
+      expect(intake.exposures, hasLength(status == 200 ? 1 : 0));
     });
   }
 
@@ -78,15 +80,17 @@ void main() {
     intake.assignmentWait = release.future;
     final first = client.initialize(context(false, subject: 'A'));
     final second = client.initialize(context(false, subject: 'B'));
-    expect(
-      client.getBooleanDetails(key: 'enabled', defaultValue: false).value,
-      isTrue,
+    final pendingDetails = client.getBooleanDetails(
+      key: 'enabled',
+      defaultValue: false,
     );
+    expect(pendingDetails.error, FlagEvaluationError.providerNotReady);
+    expect(pendingDetails.evaluationTelemetryOptedOut, isFalse);
     release.complete();
     await Future.wait([first, second]);
     await sdk.disable();
     expect(intake.evaluationCount, 1);
-    expect(intake.exposures, hasLength(1));
+    expect(intake.exposures, isEmpty);
   });
 
   test(
@@ -472,10 +476,9 @@ void main() {
             key: 'enabled',
             defaultValue: false,
           );
-          expect(
-            details.error,
-            status == 200 ? isNull : FlagEvaluationError.providerNotReady,
-          );
+          // Same-key attribute changes retain assignments after a failure.
+          expect(details.error, isNull);
+          expect(details.evaluationTelemetryOptedOut, control);
           await sdk.disable();
           expect(intake.assignments, hasLength(2));
           expect(intake.evaluationCount, control ? 0 : 2);

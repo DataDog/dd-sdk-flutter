@@ -858,7 +858,7 @@ dependency_overrides:
         NativeSdkDelta(
           sdk: NativeSdk.ios,
           targetVersion: '3.16.0',
-          currentDeclaration: '~> 3.15.0',
+          currentDeclaration: 'from: "3.15.0"',
         ),
       ];
 
@@ -876,7 +876,7 @@ dependency_overrides:
         NativeSdkDelta(
           sdk: NativeSdk.ios,
           targetVersion: null,
-          currentDeclaration: '~> 3.15.0',
+          currentDeclaration: 'from: "3.15.0"',
         ),
       ];
 

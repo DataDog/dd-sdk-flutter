@@ -33,10 +33,13 @@ void main() {
     h.started = Completer<void>();
     final pending = h.client.initialize(context(false, subject: 'B'));
     await h.started.future;
-    expect(
-      h.client.getBooleanDetails(key: 'flag', defaultValue: false).value,
-      isTrue,
+    // A targeting-key change withholds A's assignments while B loads.
+    final pendingDetails = h.client.getBooleanDetails(
+      key: 'flag',
+      defaultValue: false,
     );
+    expect(pendingDetails.error, FlagEvaluationError.providerNotReady);
+    expect(pendingDetails.evaluationTelemetryOptedOut, isTrue);
     final pendingRumCount = h.rum.length;
     h.wait!.complete();
     await pending;
@@ -48,7 +51,7 @@ void main() {
     expect(pendingRumCount, 0);
     expect(h.rum, ['on']);
     expect(h.evaluationCount, 1);
-    expect(h.exposures, hasLength(2));
+    expect(h.exposures, hasLength(1));
   });
 
   test('RUM preserves A explicit opt-in while B refreshes', () async {
@@ -61,16 +64,19 @@ void main() {
     });
     final first = h.client.initialize(context(false, subject: 'A'));
     final second = h.client.initialize(context(false, subject: 'B'));
-    expect(
-      h.client.getBooleanDetails(key: 'flag', defaultValue: false).value,
-      isTrue,
+    final pendingDetails = h.client.getBooleanDetails(
+      key: 'flag',
+      defaultValue: false,
     );
+    expect(pendingDetails.error, FlagEvaluationError.providerNotReady);
+    expect(pendingDetails.evaluationTelemetryOptedOut, isFalse);
     h.wait!.complete();
     await Future.wait([first, second]);
     await h.sdk.disable();
-    expect(h.rum, ['on']);
+    // RUM records only successful variants; the opt-in still counts the result.
+    expect(h.rum, isEmpty);
     expect(h.evaluationCount, 1);
-    expect(h.exposures, hasLength(1));
+    expect(h.exposures, isEmpty);
   });
 
   for (final enabled in [false, true]) {
@@ -152,12 +158,15 @@ void main() {
       await h.started.future;
       h.wait!.complete();
       await refresh;
-      expect(
-        h.client.getBooleanDetails(key: 'flag', defaultValue: false).error,
-        FlagEvaluationError.providerNotReady,
+      // Same-key attribute changes retain assignments after a failure.
+      final details = h.client.getBooleanDetails(
+        key: 'flag',
+        defaultValue: false,
       );
+      expect(details.error, isNull);
+      expect(details.evaluationTelemetryOptedOut, control);
       await h.sdk.disable();
-      expect(h.rum, control ? isEmpty : ['on']);
+      expect(h.rum, control ? isEmpty : ['on', 'on']);
       expect(h.evaluationCount, control ? 0 : 2);
       expect(h.assignmentRequests, 2);
       expect(h.exposures, hasLength(1));
@@ -191,7 +200,8 @@ void main() {
         h.client.getBooleanDetails(key: 'flag', defaultValue: false);
         await h.sdk.disable();
         expect(resolutions, 1);
-        expect(h.assignmentRequests, 1);
+        // Each call reaches the delegate in order; the latest sets the policy.
+        expect(h.assignmentRequests, 2);
         expect(h.rum, latestControl ? isEmpty : ['on']);
         expect(h.evaluationCount, latestControl ? 0 : 1);
       },

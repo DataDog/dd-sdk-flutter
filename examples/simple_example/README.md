@@ -11,7 +11,7 @@ This is a more realistic example of how you use the Datadog Flutter Plugin in a 
 
 ## Setup
 
-Generate the local `.env` file before running this example:
+Generate the local `dd.env` file before running this example:
 
 ```bash
 # From the repository root:
@@ -20,14 +20,14 @@ cd examples/simple_example
 flutter run
 ```
 
-Runtime credentials and optional flag overrides come from `.env`, which is
+Runtime credentials and optional flag overrides come from `dd.env`, which is
 ignored by git. Do not commit real client tokens, application IDs, customer
 names, org names, or customer-owned flag keys.
 
 ## Feature Flags
 
 The `Flags` screen uses `openfeature_dart_client_sdk` with the
-`DatadogOpenFeatureProvider` from `datadog_flags`. This is the recommended
+`DatadogProvider` from `datadog_flags`. This is the recommended
 integration for new Dart and Flutter applications. The app sets an OpenFeature
 evaluation context, registers the Datadog provider, and evaluates typed flags
 with programmatic defaults.
@@ -36,9 +36,9 @@ The Datadog Flutter SDK initializes separately for RUM and Logs.
 RUM controls distributed tracing for supported network requests. The
 OpenFeature provider owns the Flags runtime and its assignment lifecycle.
 `DatadogRumHook` associates successful evaluations with the active RUM view.
-The Refresh button calls `DatadogOpenFeatureProvider.refresh()`.
+The Refresh button calls `DatadogProvider.refresh()`.
 
-To test feature flags in your own organization, customize the generated `.env`
+To test feature flags in your own organization, customize the generated `dd.env`
 file:
 
 ```dotenv
@@ -74,4 +74,4 @@ is enabled.
 ## Integration tests
 
 OpenFeature integration tests run in the Flags package's dedicated integration test app.
-See the [validation guide](../../packages/datadog_flags/OPENFEATURE_VALIDATION.md).
+See the [validation guide](../../packages/datadog_flags/CONTRIBUTING.md#openfeature-validation).

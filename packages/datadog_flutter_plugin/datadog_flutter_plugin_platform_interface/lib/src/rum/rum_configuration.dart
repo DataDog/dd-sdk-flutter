@@ -128,6 +128,15 @@ class DatadogRumConfiguration {
   /// Defaults to [TraceContextInjection.sampled].
   TraceContextInjection traceContextInjection = TraceContextInjection.sampled;
 
+  /// Whether to add `session.id`, `user.id`, and `account.id` to the W3C
+  /// `baggage` header of traced requests.
+  ///
+  /// When `false`, the `baggage` header is left unchanged. Disable this on web
+  /// if CSP or CORS restrictions reject the additional header.
+  ///
+  /// Defaults to `true`.
+  bool propagateTraceBaggage;
+
   /// Enable or disable detection of "long tasks"
   ///
   /// Long task detection attempts to detect when an application is doing too
@@ -194,7 +203,7 @@ class DatadogRumConfiguration {
   /// unresponsive for too long. Set the parameter to the minimal duration you
   /// want app hangs to be reported. For example, enter 0.25 to report hangs
   /// lasting at least 250 milliseconds. See [Configure the app hang
-  /// threshold](https://docs.datadoghq.com/real_user_monitoring/error_tracking/mobile/ios/?tab=cocoapods#configure-the-app-hang-threshold)
+  /// threshold](https://docs.datadoghq.com/real_user_monitoring/error_tracking/mobile/ios/#configure-the-app-hang-threshold)
   /// for more guidance on what to set this value to.
   ///
   /// Defaults to disabled (`null`).
@@ -247,26 +256,51 @@ class DatadogRumConfiguration {
 
   /// A function that allows you to modify or drop specific [RumViewEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer and to `context`
+  /// are sent. Changes to other fields are ignored. Setting one of these fields
+  /// to `null` sends an empty string, because the Browser SDK ignores `null`.
   RumViewEventMapper? viewEventMapper;
 
   /// A function that allows you to modify or drop specific [RumActionEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the action target name are sent. Changes to other fields are ignored.
+  /// Setting one of these fields to `null` sends an empty string, because the
+  /// Browser SDK ignores `null`.
   RumActionEventMapper? actionEventMapper;
 
   /// A function that allows you to modify or drop specific [RumResourceEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the resource URL are sent. Changes to other fields are ignored. Setting
+  /// one of these fields to `null` sends an empty string, because the Browser
+  /// SDK ignores `null`.
   RumResourceEventMapper? resourceEventMapper;
 
-  /// A function that allows you to modify or drop specific [RumResourceEvent]s
+  /// A function that allows you to modify or drop specific [RumErrorEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer, `context`, and
+  /// the error message, stack, fingerprint and resource URL are sent. Changes
+  /// to other fields are ignored. Setting one of these fields to `null` sends
+  /// an empty string, because the Browser SDK ignores `null`.
   RumErrorEventMapper? errorEventMapper;
 
   /// A function that allows you to modify or drop specific [RumLongTaskEvent]s
   /// before they are sent to Datadog.
+  ///
+  /// On Web, only changes to the view name, URL and referrer and to `context`
+  /// are sent. Changes to other fields are ignored. Setting one of these fields
+  /// to `null` sends an empty string, because the Browser SDK ignores `null`.
   RumLongTaskEventMapper? longTaskEventMapper;
 
   /// A function that allows you to modify or drop specific
   /// [RumVitalOperationEvent]s before they are sent to Datadog.
+  ///
+  /// Not supported on Web, where it is ignored.
   RumVitalOperationEventMapper? vitalOperationStepEventMapper;
 
   /// Captures HTTP request and response headers from intercepted requests and
@@ -291,6 +325,7 @@ class DatadogRumConfiguration {
     double sessionSamplingRate = 100.0,
     double traceSampleRate = 100.0,
     this.traceContextInjection = TraceContextInjection.sampled,
+    this.propagateTraceBaggage = true,
     this.detectLongTasks = true,
     double longTaskThreshold = 0.1,
     this.trackFrustrations = true,

@@ -44,6 +44,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(Uri(host: 'localhost'));
     registerFallbackValue(TracingId.zero());
+    registerFallbackValue(Object());
   });
 
   void verifyHeaders(
@@ -168,6 +169,7 @@ void main() {
       mockPlatform = DatadogPlatformMock();
 
       mockDatadog = DatadogSdkMock();
+      stubResolveErrorType(mockDatadog);
       when(() => mockDatadog.platform).thenReturn(mockPlatform);
 
       mockRum = RumMock();
@@ -176,6 +178,7 @@ void main() {
       when(
         () => mockRum.contextInjectionSetting,
       ).thenReturn(TraceContextInjection.all);
+      when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
       when(() => mockRum.traceSampleRate).thenReturn(12);
     });
 
@@ -277,12 +280,56 @@ void main() {
           },
         );
 
+        for (final propagateBaggage in [true, false]) {
+          test(
+            'baggage header respects propagateTraceBaggage = $propagateBaggage',
+            () async {
+              when(() => mockPlatform.getContext()).thenReturn(
+                DatadogContext(
+                  sessionId: 'session-id',
+                  userId: 'user-id',
+                  accountId: 'account-id',
+                ),
+              );
+              when(
+                () => mockRum.propagateTraceBaggageSetting,
+              ).thenReturn(propagateBaggage);
+              when(
+                () => mockDatadog.headerTypesForHost(any()),
+              ).thenReturn({tracingType});
+
+              final interceptor = DatadogGrpcInterceptor(mockDatadog, channel);
+              final stub = GreeterClient(channel, interceptors: [interceptor]);
+
+              await stub.sayHello(HelloRequest(name: 'test'));
+
+              final metadata = loggingService.calls[0].clientMetadata!;
+              final supportsBaggage =
+                  tracingType == TracingHeaderType.datadog ||
+                  tracingType == TracingHeaderType.tracecontext;
+              if (supportsBaggage && propagateBaggage) {
+                expect(
+                  metadata['baggage'],
+                  allOf(
+                    contains('session.id=session-id'),
+                    contains('user.id=user-id'),
+                    contains('account.id=account-id'),
+                  ),
+                );
+              } else {
+                expect(metadata['baggage'], isNull);
+              }
+            },
+          );
+        }
+
         test(
           'Interceptor passes on proper metadata { sampled, TraceContextInjection.all }',
           () async {
             when(
               () => mockRum.contextInjectionSetting,
             ).thenReturn(TraceContextInjection.all);
+            when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
             when(
               () => mockDatadog.headerTypesForHost(any()),
             ).thenReturn({tracingType});
@@ -310,6 +357,7 @@ void main() {
             when(
               () => mockRum.contextInjectionSetting,
             ).thenReturn(TraceContextInjection.sampled);
+            when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
             when(
               () => mockDatadog.headerTypesForHost(any()),
             ).thenReturn({tracingType});
@@ -340,6 +388,7 @@ void main() {
             when(
               () => mockRum.contextInjectionSetting,
             ).thenReturn(TraceContextInjection.all);
+            when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
             when(
               () => mockRum.shouldSampleTrace(any(), any()),
             ).thenReturn(false);
@@ -370,6 +419,7 @@ void main() {
             when(
               () => mockRum.contextInjectionSetting,
             ).thenReturn(TraceContextInjection.sampled);
+            when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
             when(
               () => mockRum.shouldSampleTrace(any(), any()),
             ).thenReturn(false);
@@ -433,6 +483,7 @@ void main() {
 
     mockPlatform = DatadogPlatformMock();
     mockDatadog = DatadogSdkMock();
+    stubResolveErrorType(mockDatadog);
     when(() => mockDatadog.platform).thenReturn(mockPlatform);
 
     mockRum = RumMock();
@@ -442,11 +493,15 @@ void main() {
     when(
       () => mockRum.contextInjectionSetting,
     ).thenReturn(TraceContextInjection.all);
+    when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
     when(
       () => mockDatadog.headerTypesForHost(any()),
     ).thenReturn({TracingHeaderType.datadog});
 
     final interceptor = DatadogGrpcInterceptor(mockDatadog, channel);
+    verify(
+      () => mockDatadog.addIntegrationErrorTypeResolver(grpcErrorTypeResolver),
+    );
 
     final stub = GreeterClient(channel, interceptors: [interceptor]);
 
@@ -472,6 +527,7 @@ void main() {
     verify(
       () => mockRum.stopResourceWithErrorInfo(key, any(), 'GrpcError', {}),
     );
+    verify(() => mockDatadog.resolveErrorType(any(that: isA<GrpcError>())));
 
     await channel.shutdown();
     await server.shutdown();
@@ -491,6 +547,7 @@ void main() {
 
     mockPlatform = DatadogPlatformMock();
     mockDatadog = DatadogSdkMock();
+    stubResolveErrorType(mockDatadog);
     when(() => mockDatadog.platform).thenReturn(mockPlatform);
 
     mockRum = RumMock();
@@ -500,6 +557,7 @@ void main() {
     when(
       () => mockRum.contextInjectionSetting,
     ).thenReturn(TraceContextInjection.all);
+    when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
     when(
       () => mockDatadog.headerTypesForHost(any()),
     ).thenReturn({TracingHeaderType.datadog});
@@ -543,6 +601,7 @@ void main() {
 
     mockPlatform = DatadogPlatformMock();
     mockDatadog = DatadogSdkMock();
+    stubResolveErrorType(mockDatadog);
     when(() => mockDatadog.platform).thenReturn(mockPlatform);
 
     mockRum = RumMock();
@@ -552,6 +611,7 @@ void main() {
     when(
       () => mockRum.contextInjectionSetting,
     ).thenReturn(TraceContextInjection.all);
+    when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
     when(
       () => mockDatadog.headerTypesForHost(any()),
     ).thenReturn({TracingHeaderType.datadog});
@@ -585,5 +645,16 @@ void main() {
 
     await channel.shutdown();
     await server.shutdown();
+  });
+}
+
+/// Mirrors [DatadogSdk.resolveErrorType] with the resolvers this package
+/// registers, for mocked [DatadogSdk]s.
+void stubResolveErrorType(DatadogSdk mockDatadog) {
+  when(() => mockDatadog.resolveErrorType(any())).thenAnswer((i) {
+    final error = i.positionalArguments[0] as Object;
+    return grpcErrorTypeResolver(error) ??
+        defaultErrorTypeResolver(error) ??
+        error.runtimeType.toString();
   });
 }

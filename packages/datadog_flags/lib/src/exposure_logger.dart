@@ -13,6 +13,7 @@ import 'evaluation_context.dart';
 import 'flags_runtime.dart';
 import 'intake_request.dart';
 import 'json_value.dart';
+import 'split_features.dart';
 
 class ExposureLogger {
   static const Duration defaultUploadTimeout = Duration(seconds: 15);
@@ -27,59 +28,37 @@ class ExposureLogger {
   Future<void>? _shutdownInFlight;
   Timer? _flushTimer;
   bool _shutdownDrainActive = false;
-  ExposureLogger? _successor;
-  final Set<Future<void>> _inheritedUploads = {};
+  final UploadBackoff _backoff = UploadBackoff();
 
   ExposureLogger(this.runtime);
 
-  void inheritHistory(ExposureLogger previous) {
-    _loggedAssignments.addAll(previous._loggedAssignments);
-    previous._successor = this;
-    previous._flushTimer?.cancel();
-    previous._flushTimer = null;
-    _pendingExposures.addAll(previous._pendingExposures);
-    previous._pendingExposures.clear();
-    for (final upload in previous._inheritedUploads) {
-      _inheritUpload(upload);
-    }
-    final activeUpload = previous._uploadInFlight;
-    if (activeUpload != null) {
-      _inheritUpload(activeUpload.then<void>((_) {}));
-    }
-    if (_pendingExposures.isNotEmpty) _scheduleFlush();
-  }
-
-  void _inheritUpload(Future<void> upload) {
-    // The previous logger restores failed batches through the successor chain.
-    final settled = upload.catchError((Object _) {});
-    _inheritedUploads.add(settled);
-    unawaited(settled.whenComplete(() => _inheritedUploads.remove(settled)));
-  }
-
-  void logExposure({
+  /// Records an exposure of [assignment] in the exposure cache and, when
+  /// exposure tracking is on, queues it for Datadog.
+  ///
+  /// Returns whether the subject was already exposed. The cache records even
+  /// when exposure tracking is off, so exposure hooks keep correct verdicts.
+  bool logExposure({
     required String flagKey,
     required FlagAssignment assignment,
     required FlagsEvaluationContext evaluationContext,
   }) {
-    final configuration = runtime.configuration;
-    if (!configuration.trackExposures || !assignment.doLog) {
-      return;
+    if (!assignment.doLog) {
+      return false;
     }
 
     final cacheKey = _ExposureCacheKey(
       targetingKey: evaluationContext.targetingKey,
       flagKey: flagKey,
     );
-    final cacheValue = _ExposureCacheValue(
-      allocationKey: assignment.allocationKey,
-      variationKey: assignment.variationKey,
-      serialId: assignment.serialId,
-    );
+    final cacheValue = _ExposureCacheValue.of(assignment);
     if (_loggedAssignments[cacheKey] == cacheValue) {
-      return;
+      return true;
     }
     _loggedAssignments[cacheKey] = cacheValue;
 
+    if (!runtime.configuration.trackExposures) {
+      return false;
+    }
     _pendingExposures.add(
       _buildExposureEvent(
         flagKey: flagKey,
@@ -88,6 +67,7 @@ class ExposureLogger {
       ),
     );
     _scheduleFlush();
+    return false;
   }
 
   Future<void> shutdown() {
@@ -113,12 +93,7 @@ class ExposureLogger {
     _shutdownDrainActive = true;
     try {
       final activeUpload = _uploadInFlight;
-      var activeSucceeded = true;
-      await Future.wait([
-        ..._inheritedUploads,
-        if (activeUpload != null)
-          activeUpload.then<void>((succeeded) => activeSucceeded = succeeded),
-      ]);
+      final activeSucceeded = await activeUpload ?? true;
       if (!activeSucceeded) return;
       await _uploadPendingExposures(rescheduleOnFailure: false);
     } finally {
@@ -129,6 +104,10 @@ class ExposureLogger {
   Future<void> _flushPendingExposures({
     required bool rescheduleOnFailure,
   }) async {
+    if (_backoff.remaining > Duration.zero) {
+      _scheduleFlushAfter(_backoff.remaining);
+      return;
+    }
     if (_uploadInFlight != null) {
       _scheduleRetryFlush();
       return;
@@ -182,13 +161,17 @@ class ExposureLogger {
           .timeout(uploadTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         if (shouldRetryFlagsUpload(response.statusCode)) {
+          _backoff.failed();
           _restore(exposures, reschedule: rescheduleOnFailure);
           return false;
         }
+        _backoff.reset();
         return true;
       }
+      _backoff.reset();
       return true;
     } catch (_) {
+      _backoff.failed();
       _restore(exposures, reschedule: rescheduleOnFailure);
       return false;
     }
@@ -199,11 +182,14 @@ class ExposureLogger {
     required FlagAssignment assignment,
     required FlagsEvaluationContext evaluationContext,
   }) {
-    final subject = _removeNullValues({
+    final subject = {
       'id': evaluationContext.targetingKey,
       'attributes': sanitizeJsonValue(evaluationContext.attributes),
-    });
+    };
     final serialId = assignment.serialId;
+    final features = assignment.features.forDestination(
+      SplitFeatureDestination.exposure,
+    );
     return {
       'timestamp': runtime.configuration.dateProvider().millisecondsSinceEpoch,
       'allocation': {'key': assignment.allocationKey},
@@ -211,6 +197,7 @@ class ExposureLogger {
       'variant': {'key': assignment.variationKey},
       'serial_id': ?serialId,
       'subject': subject,
+      if (features.isNotEmpty) 'features': features,
     };
   }
 
@@ -218,11 +205,6 @@ class ExposureLogger {
     List<Map<String, Object?>> exposures, {
     required bool reschedule,
   }) {
-    final successor = _successor;
-    if (successor != null) {
-      successor._restore(exposures, reschedule: true);
-      return;
-    }
     _pendingExposures.insertAll(0, exposures);
     if (reschedule && !_shutdownDrainActive) {
       _scheduleRetryFlush();
@@ -236,7 +218,11 @@ class ExposureLogger {
   }
 
   void _scheduleRetryFlush() {
-    _scheduleFlushAfter(_exposureFlushRetryDelay);
+    _scheduleFlushAfter(
+      _backoff.remaining > Duration.zero
+          ? _backoff.remaining
+          : _exposureFlushRetryDelay,
+    );
   }
 
   void _scheduleFlushAfter(Duration delay) {
@@ -259,7 +245,7 @@ class ExposureLogger {
 
 @immutable
 final class _ExposureCacheKey {
-  final String? targetingKey;
+  final String targetingKey;
   final String flagKey;
 
   const _ExposureCacheKey({required this.targetingKey, required this.flagKey});
@@ -289,6 +275,13 @@ final class _ExposureCacheValue {
     required this.serialId,
   });
 
+  _ExposureCacheValue.of(FlagAssignment assignment)
+    : this(
+        allocationKey: assignment.allocationKey,
+        variationKey: assignment.variationKey,
+        serialId: assignment.serialId,
+      );
+
   @override
   bool operator ==(Object other) {
     return other is _ExposureCacheValue &&
@@ -305,7 +298,3 @@ final class _ExposureCacheValue {
 
 const _exposureFlushDelay = Duration(seconds: 10);
 const _exposureFlushRetryDelay = Duration(milliseconds: 500);
-
-Map<String, Object?> _removeNullValues(Map<String, Object?> input) {
-  return Map.fromEntries(input.entries.where((entry) => entry.value != null));
-}

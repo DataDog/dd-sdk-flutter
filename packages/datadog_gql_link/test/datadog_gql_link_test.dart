@@ -64,11 +64,16 @@ query UserInfo($id: ID!) {
     registerFallbackValue(FakeRequest());
     registerFallbackValue(StackTrace.current);
     registerFallbackValue(TracingId.zero());
+    registerFallbackValue(Object());
   });
 
   setUp(() {
     mockPlatform = MockDatadogSdkPlatform();
     mockDatadog = MockDatadogSdk();
+    when(() => mockDatadog.resolveErrorType(any())).thenAnswer((i) {
+      final error = i.positionalArguments[0] as Object;
+      return defaultErrorTypeResolver(error) ?? error.runtimeType.toString();
+    });
     when(
       () => mockDatadog.headerTypesForHost(
         any(that: HasHost(equals('test_url'))),
@@ -574,6 +579,55 @@ query UserInfo($id: ID!) {
         expect(capturedAttrs['request_attribute'], 'my request');
       },
     );
+
+    test('link registers gql error type resolver on creation', () {
+      DatadogGqlLink(mockDatadog, Uri.parse('https://test_uri'));
+
+      verify(
+        () => mockDatadog.addIntegrationErrorTypeResolver(gqlErrorTypeResolver),
+      );
+    });
+
+    test('link reports stream error type from resolveErrorType', () async {
+      // Given
+      when(
+        () => mockDatadog.resolveErrorType(any()),
+      ).thenReturn('ResolvedType');
+      final link = DatadogGqlLink(mockDatadog, Uri.parse('https://test_uri'));
+      final request = Request(
+        operation: Operation(document: query, operationName: 'UserInfo'),
+      );
+      String? capturedKey;
+      when(() => mockRum.startResource(any(), any(), any(), any())).thenAnswer((
+        i,
+      ) {
+        capturedKey = i.positionalArguments[0] as String;
+      });
+
+      // When
+      const error = FormatException('bad response');
+      final responseController = StreamController<Response>();
+      final stream = link.request(request, (request) {
+        return responseController.stream;
+      });
+
+      responseController.sink.addError(error, StackTrace.current);
+      unawaited(responseController.sink.close());
+      try {
+        await stream.drain();
+      } catch (_) {}
+
+      // Then
+      verify(() => mockDatadog.resolveErrorType(error));
+      verify(
+        () => mockRum.stopResourceWithErrorInfo(
+          capturedKey!,
+          error.toString(),
+          'ResolvedType',
+          {},
+        ),
+      );
+    });
 
     test('link calls stopResourceWithErrorInfo on stream error', () async {
       // Given
@@ -1264,6 +1318,7 @@ query UserInfo($id: ID!) {
         when(
           () => mockRum.contextInjectionSetting,
         ).thenReturn(TraceContextInjection.all);
+        when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
         when(
           () => mockDatadog.headerTypesForHost(any()),
         ).thenReturn({TracingHeaderType.datadog});
@@ -1310,6 +1365,11 @@ query UserInfo($id: ID!) {
       setUp(() {
         mockPlatform = MockDatadogSdkPlatform();
         mockDatadog = MockDatadogSdk();
+        when(() => mockDatadog.resolveErrorType(any())).thenAnswer((i) {
+          final error = i.positionalArguments[0] as Object;
+          return defaultErrorTypeResolver(error) ??
+              error.runtimeType.toString();
+        });
         when(
           () => mockDatadog.headerTypesForHost(
             any(that: HasHost(equals('test_url'))),
@@ -1436,6 +1496,62 @@ query UserInfo($id: ID!) {
         }
       });
 
+      for (final propagateBaggage in [true, false]) {
+        test(
+          'baggage header respects propagateTraceBaggage = $propagateBaggage',
+          () {
+            when(() => mockPlatform.getContext()).thenReturn(
+              DatadogContext(
+                sessionId: 'session-id',
+                userId: 'user-id',
+                accountId: 'account-id',
+              ),
+            );
+            when(
+              () => mockRum.propagateTraceBaggageSetting,
+            ).thenReturn(propagateBaggage);
+            when(
+              () => mockRum.contextInjectionSetting,
+            ).thenReturn(TraceContextInjection.all);
+            when(
+              () => mockRum.shouldSampleTrace(any(), any()),
+            ).thenReturn(true);
+            final link = DatadogGqlLink(
+              mockDatadog,
+              Uri.parse('https://test_url/graphql'),
+            );
+            final request = Request(
+              operation: Operation(document: query, operationName: 'UserInfo'),
+            );
+
+            Request? forwardedRequest;
+            link.request(request, (request) {
+              forwardedRequest = request;
+              return const Stream<Response>.empty();
+            });
+
+            final headers = forwardedRequest!.context
+                .entry<HttpLinkHeaders>()!
+                .headers;
+            final supportsBaggage =
+                headerType == TracingHeaderType.datadog ||
+                headerType == TracingHeaderType.tracecontext;
+            if (supportsBaggage && propagateBaggage) {
+              expect(
+                headers['baggage'],
+                allOf(
+                  contains('session.id=session-id'),
+                  contains('user.id=user-id'),
+                  contains('account.id=account-id'),
+                ),
+              );
+            } else {
+              expect(headers['baggage'], isNull);
+            }
+          },
+        );
+      }
+
       test(
         'sets trace headers for first party urls { sampled, TraceContextInjection.all }',
         () {
@@ -1443,6 +1559,7 @@ query UserInfo($id: ID!) {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.all);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           final link = DatadogGqlLink(
             mockDatadog,
             Uri.parse('https://test_url/graphql'),
@@ -1476,6 +1593,7 @@ query UserInfo($id: ID!) {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.sampled);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           final link = DatadogGqlLink(
             mockDatadog,
             Uri.parse('https://test_url/graphql'),
@@ -1509,6 +1627,7 @@ query UserInfo($id: ID!) {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.all);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           final link = DatadogGqlLink(
             mockDatadog,
             Uri.parse('https://test_url/graphql'),
@@ -1542,6 +1661,7 @@ query UserInfo($id: ID!) {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.sampled);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           final link = DatadogGqlLink(
             mockDatadog,
             Uri.parse('https://test_url/graphql'),
@@ -1573,6 +1693,7 @@ query UserInfo($id: ID!) {
         when(
           () => mockRum.contextInjectionSetting,
         ).thenReturn(TraceContextInjection.sampled);
+        when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
         final link = DatadogGqlLink(
           mockDatadog,
           Uri.parse('https://test_url/graphql'),

@@ -328,7 +328,7 @@ class CheckboxNode extends CaptureNode {
         ),
         shapeStyle: SRShapeStyle(
           backgroundColor: backgroundColor.toHexString(),
-          cornerRadius: cornerRadius,
+          cornerRadius: cornerRadius.finiteOr(),
         ),
       ),
     ];

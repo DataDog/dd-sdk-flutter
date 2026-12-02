@@ -4,7 +4,7 @@
 import '../sr_data_models.dart';
 
 class Diff {
-  List<SRIntrementalAdd> adds;
+  List<SRIncrementalAdd> adds;
   List<SRIncrementalUpdate> updates;
   List<SRIncrementalRemove> removes;
 
@@ -138,7 +138,7 @@ Diff computeDiff(List<SRWireframe> oldArray, List<SRWireframe> newArray) {
 
   // Final pass
   // Constructing the actual diff from information stored in `oldEntries` and `newEntries`.
-  var adds = <SRIntrementalAdd>[];
+  var adds = <SRIncrementalAdd>[];
   var removes = <SRIncrementalRemove>[];
   var updates = <SRIncrementalUpdate>[];
 
@@ -160,7 +160,7 @@ Diff computeDiff(List<SRWireframe> oldArray, List<SRWireframe> newArray) {
     if (entry.isTableReference) {
       final previousId = i > 0 ? newArray[i - 1].id : null;
       adds.add(
-        SRIntrementalAdd(previousId: previousId, wireframe: newArray[i]),
+        SRIncrementalAdd(previousId: previousId, wireframe: newArray[i]),
       );
     } else {
       final indexInOld = entry.id;
@@ -168,12 +168,12 @@ Diff computeDiff(List<SRWireframe> oldArray, List<SRWireframe> newArray) {
       final newElement = newArray[i];
       final oldElement = oldArray[indexInOld];
 
-      if ((indexInOld - removalOffset + runningOffset) != i) {
-        // Old element was moved to another position
+      if ((indexInOld - removalOffset + runningOffset) != i ||
+          newElement.runtimeType != oldElement.runtimeType) {
         final previousId = i > 0 ? newArray[i - 1].id : null;
         removes.add(SRIncrementalRemove(id: newArray[i].id));
         adds.add(
-          SRIntrementalAdd(previousId: previousId, wireframe: newArray[i]),
+          SRIncrementalAdd(previousId: previousId, wireframe: newArray[i]),
         );
       } else if (newElement.isDifferent(oldElement)) {
         final mutations = newElement.mutationsFrom(oldElement);

@@ -159,7 +159,7 @@ class DatadogTrackingHttpClient implements HttpClient {
         rum.stopResourceWithErrorInfo(
           rumKey,
           e.toString(),
-          e.runtimeType.toString(),
+          datadogSdk.resolveErrorType(e),
           userAttributes,
         );
       }
@@ -398,6 +398,7 @@ class _DatadogTrackingHttpRequest implements HttpClientRequest {
             headerType,
             newHeaders,
             contextInjection: rum.contextInjectionSetting,
+            propagateBaggage: rum.propagateTraceBaggageSetting,
           );
         }
         // Because of the custom `HttpHeaders` type, we have to manually merge these headers.
@@ -438,7 +439,7 @@ class _DatadogTrackingHttpRequest implements HttpClientRequest {
         rum.stopResourceWithErrorInfo(
           rumKey!,
           e.toString(),
-          e.runtimeType.toString(),
+          client.datadogSdk.resolveErrorType(e),
           attributes,
         );
       }
@@ -629,7 +630,7 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
       rum.stopResourceWithErrorInfo(
         rumKey!,
         lastError.toString(),
-        lastError.runtimeType.toString(),
+        client.datadogSdk.resolveErrorType(error),
         attributes,
       );
     }

@@ -59,6 +59,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(Uri());
+    registerFallbackValue(Object());
     registerFallbackValue(RumHttpMethod.get);
     registerFallbackValue(RumResourceType.beacon);
     registerFallbackValue(MockHttpClientRequest());
@@ -73,6 +74,7 @@ void main() {
     ).thenAnswer((_) => Future<void>.value());
 
     mockDatadog = MockDatadogSdk();
+    stubResolveErrorType(mockDatadog);
     when(
       () => mockDatadog.headerTypesForHost(
         any(that: HasHost(equals('test_url'))),
@@ -92,6 +94,7 @@ void main() {
     when(
       () => mockRum.contextInjectionSetting,
     ).thenReturn(TraceContextInjection.all);
+    when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
     when(() => mockRum.traceSampleRate).thenReturn(50.0);
 
     mockClient = MockHttpClient();
@@ -116,6 +119,17 @@ void main() {
       });
     });
     when(() => mockHeaders.add(any(), any())).thenAnswer((invocation) {
+      headerCache[invocation.positionalArguments[0]] = invocation
+          .positionalArguments[1]
+          .toString();
+    });
+    when(
+      () => mockHeaders.set(
+        any(),
+        any(),
+        preserveHeaderCase: any(named: 'preserveHeaderCase'),
+      ),
+    ).thenAnswer((invocation) {
       headerCache[invocation.positionalArguments[0]] = invocation
           .positionalArguments[1]
           .toString();
@@ -713,6 +727,86 @@ void main() {
       );
     });
 
+    test('error on openUrl reports type from resolveErrorType', () async {
+      when(
+        () => mockDatadog.resolveErrorType(any()),
+      ).thenReturn('ResolvedType');
+      const error = SocketException('Mock socket exception');
+      when(() => mockClient.openUrl(any(), any())).thenThrow(error);
+      final client = DatadogTrackingHttpClient(
+        mockDatadog,
+        DdHttpTrackingPluginConfiguration(),
+        mockClient,
+      );
+
+      var url = Uri.parse('https://test_url/path');
+
+      await expectLater(
+        () async => await client.openUrl('get', url),
+        throwsA(predicate((e) => e == error)),
+      );
+      verify(() => mockDatadog.resolveErrorType(error));
+      verify(
+        () => mockRum.stopResourceWithErrorInfo(
+          any(),
+          error.toString(),
+          'ResolvedType',
+          any(),
+        ),
+      );
+    });
+
+    test('request stream error reports type from resolveErrorType', () async {
+      when(
+        () => mockDatadog.resolveErrorType(any()),
+      ).thenReturn('ResolvedType');
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+
+      var request = await client.openUrl('get', url);
+      const error = SocketException('Mock socket exception');
+      completer.completeError(error);
+      await expectLater(request.done, throwsA(error));
+
+      verify(() => mockDatadog.resolveErrorType(error));
+      verify(
+        () => mockRum.stopResourceWithErrorInfo(
+          any(),
+          error.toString(),
+          'ResolvedType',
+          any(),
+        ),
+      );
+    });
+
+    test('response stream error reports type from resolveErrorType', () async {
+      when(
+        () => mockDatadog.resolveErrorType(any()),
+      ).thenReturn('ResolvedType');
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+
+      var request = await client.openUrl('get', url);
+      var mockResponse = setupMockClientResponse(200);
+      completer.complete(mockResponse);
+      var response = await request.done;
+
+      const error = HttpException('Connection closed');
+      response.listen((event) {}, onError: (Object e) {});
+      mockResponse.streamController.addError(error);
+      await mockResponse.streamController.close();
+
+      verify(() => mockDatadog.resolveErrorType(error));
+      verify(
+        () => mockRum.stopResourceWithErrorInfo(
+          any(),
+          error.toString(),
+          'ResolvedType',
+          any(),
+        ),
+      );
+    });
+
     test('error on close stops resource with error preserving stack', () async {
       const error = SocketException('Mock socket exception');
       var url = Uri.parse('https://test_url/path');
@@ -861,6 +955,57 @@ void main() {
         );
       });
 
+      for (final propagateBaggage in [true, false]) {
+        test(
+          'baggage header respects propagateTraceBaggage = $propagateBaggage',
+          () async {
+            when(() => mockPlatform.getContext()).thenReturn(
+              DatadogContext(
+                sessionId: 'session-id',
+                userId: 'user-id',
+                accountId: 'account-id',
+              ),
+            );
+            when(
+              () => mockRum.propagateTraceBaggageSetting,
+            ).thenReturn(propagateBaggage);
+            when(
+              () => mockRum.contextInjectionSetting,
+            ).thenReturn(TraceContextInjection.all);
+            var url = Uri.parse('https://test_url/path');
+            var completer = setupMockRequest(url);
+            var mockResponse = setupMockClientResponse(200);
+
+            final client = DatadogTrackingHttpClient(
+              mockDatadog,
+              DdHttpTrackingPluginConfiguration(),
+              mockClient,
+            );
+
+            var request = await client.openUrl('get', url);
+            completer.complete(mockResponse);
+            var _ = await request.done;
+
+            final requestHeaders = request.headers.toMap();
+            final supportsBaggage =
+                headerType == TracingHeaderType.datadog ||
+                headerType == TracingHeaderType.tracecontext;
+            if (supportsBaggage && propagateBaggage) {
+              expect(
+                requestHeaders['baggage'],
+                allOf(
+                  contains('session.id=session-id'),
+                  contains('user.id=user-id'),
+                  contains('account.id=account-id'),
+                ),
+              );
+            } else {
+              expect(requestHeaders['baggage'], isNull);
+            }
+          },
+        );
+      }
+
       test(
         'sets trace headers for first party urls { sampled, TraceContextInjection.all }',
         () async {
@@ -924,6 +1069,7 @@ void main() {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.sampled);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           var url = Uri.parse('https://test_url/path');
           var completer = setupMockRequest(url);
           var mockResponse = setupMockClientResponse(200);
@@ -956,6 +1102,7 @@ void main() {
           when(
             () => mockRum.contextInjectionSetting,
           ).thenReturn(TraceContextInjection.sampled);
+          when(() => mockRum.propagateTraceBaggageSetting).thenReturn(true);
           var url = Uri.parse('https://test_url/path');
           var completer = setupMockRequest(url);
           var mockResponse = setupMockClientResponse(200);

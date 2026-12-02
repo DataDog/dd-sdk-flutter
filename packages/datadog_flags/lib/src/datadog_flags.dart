@@ -8,7 +8,7 @@ import 'package:http/http.dart' as http;
 import 'default_flags_client.dart';
 import 'evaluation_aggregator.dart';
 import 'exposure_logger.dart';
-import 'flag_assignments_fetcher.dart';
+import 'flag_selection.dart';
 import 'flags_client.dart';
 import 'flags_configuration.dart';
 import 'flags_repository.dart';
@@ -21,7 +21,7 @@ import 'no_op_flags_client.dart';
 /// isolates must use their own [DatadogFlags] instance, create any clients they
 /// need, and initialize each client before evaluating flags.
 @Deprecated(
-  'Use OpenFeatureAPI with DatadogOpenFeatureProvider. Removal is planned for the next major version.',
+  'Use OpenFeatureAPI with DatadogProvider. Removal is planned for the next major version.',
 )
 class DatadogFlags {
   /// Name used for the shared client when no explicit client name is provided.
@@ -121,26 +121,14 @@ class DatadogFlags {
       return client;
     }
 
-    final fetcher = FlagAssignmentsFetcher(
-      datadogConfig: datadogConfig,
-      configuration: configuration,
-      httpClient: httpClient,
-    );
     final runtime = FlagsRuntime(
       configuration: configuration,
       datadogConfig: datadogConfig,
       httpClient: httpClient,
+      flagSelectionDropLog: flagSelectionDropLogFor(this),
     );
 
-    final repository = FlagsRepository(
-      clientName: name,
-      fetcher: fetcher,
-      store: configuration.store,
-      dateProvider: configuration.dateProvider,
-      initializationTimeout: configuration.initializationTimeout,
-      enableEvaluationTelemetryOptOutParameter:
-          configuration.enableEvaluationTelemetryOptOutParameter,
-    );
+    final repository = FlagsRepository.forRuntime(runtime, clientName: name);
 
     final client = DefaultDatadogFlagsClient(
       name: name,

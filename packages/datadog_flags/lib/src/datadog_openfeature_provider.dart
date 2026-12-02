@@ -5,34 +5,52 @@
 
 import 'dart:async';
 
+import 'package:http/http.dart' as http;
+import 'package:meta/meta.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart'
     as openfeature;
 
+import 'assignment.dart';
 import 'datadog_flags.dart';
 import 'default_flags_client.dart';
+import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
+import 'exposure_hook.dart';
+import 'exposure_logger.dart';
+import 'flag_selection.dart';
 import 'flags_client.dart';
 import 'flags_configuration.dart';
 import 'flags_error.dart';
+import 'flags_log.dart';
+import 'flags_repository.dart';
+import 'flags_runtime.dart';
 
 /// An OpenFeature provider backed by the pure-Dart Datadog Flags runtime.
 ///
 /// One provider instance owns one OpenFeature domain. Context reconciliation
-/// creates a candidate Datadog runtime and swaps it into use only after
-/// assignments for the new context are available. Evaluations therefore keep
-/// using the previous context and evaluation telemetry policy while
-/// reconciliation is in progress or fails. Await
+/// installs assignments only after the new context has loaded.
+///
+/// By default, attribute-only changes retain assignments while loading or after
+/// failure. Targeting-key changes return application defaults until assignments
+/// for the new key are available.
+///
+/// Set [strictContextSwitchingAttribute] to `true` in the evaluation context's
+/// attributes to withhold assignments during attribute changes and failed loads.
+/// The provider removes this attribute from assignment requests and telemetry.
+///
+/// When evaluation telemetry opt-out is enabled, an opted-out subject stays
+/// opted out until assignments for the next subject are installed. Await
 /// [openfeature.OpenFeatureAPI.setEvaluationContextAndWait] before evaluating
-/// with a newly selected policy. Sign-out retires private assignments immediately,
-/// including when anonymous loading fails.
-final class DatadogOpenFeatureProvider
+/// with a newly selected policy.
+final class DatadogProvider
     implements
         openfeature.FeatureProvider,
         openfeature.InitializableProvider,
         openfeature.ContextReconciliationProvider,
         openfeature.ShutdownProvider,
         openfeature.ProviderEventSource,
-        openfeature.DomainScopedProvider {
+        openfeature.DomainScopedProvider,
+        openfeature.ProviderHooks {
   /// Metadata consumed by telemetry hooks to suppress automatic reporting.
   static const evaluationTelemetryOptOutMetadata =
       'datadog.evaluationTelemetryOptedOut';
@@ -40,8 +58,8 @@ final class DatadogOpenFeatureProvider
   /// OpenFeature flag metadata key containing the Datadog allocation key.
   static const allocationKeyMetadata = datadogAllocationKeyMetadata;
 
-  /// OpenFeature flag metadata key containing the Datadog assignment serial ID.
-  static const serialIdMetadata = datadogSerialIdMetadata;
+  /// Metadata key containing the assignment logging policy.
+  static const doLogMetadata = datadogDoLogMetadata;
 
   /// Largest initialization budget accepted by this provider.
   ///
@@ -49,37 +67,64 @@ final class DatadogOpenFeatureProvider
   /// An isolated API with a shorter deadline must use a smaller budget.
   static const maxInitializationTimeout = Duration(seconds: 20);
 
+  /// Prints diagnostics from every `datadog_flags` component in this isolate,
+  /// including [ExposureHook] and `DatadogFlags` clients, at this level and
+  /// above, in any build mode. The default is `null`, which prints nothing.
+  /// Diagnostics are always written to the Dart developer log.
+  static FlagsLoggerLevel? get verbosity => FlagsLogger.printLevel;
+
+  static set verbosity(FlagsLoggerLevel? level) =>
+      FlagsLogger.printLevel = level;
+
   final Set<Future<void>> _retiring = {};
+  final List<_ExposureFrame> _exposureFrames = [];
   openfeature.EvaluationContext? _requestedContext;
 
   /// Datadog runtime configuration used by each context revision.
-  final DatadogFlagsConfiguration configuration;
+  final DatadogFlagsConfiguration _configuration;
+  String? _fatalMessage;
 
-  /// Explicit Datadog client name, or `null` to derive it from the domain.
-  final String? clientName;
   final StreamController<openfeature.ProviderEvent> _events =
       StreamController<openfeature.ProviderEvent>.broadcast(sync: true);
 
+  _ProviderResources? _resources;
+  Future<void>? _lastShutdown;
   _ProviderRuntime? _activeRuntime;
+  _ProviderRuntime? _retainedRuntime;
   _ProviderRuntime? _pendingRuntime;
+  final _flagSelectionDropLog = FlagSelectionDropLog();
+  bool _requiresContextRetry = false;
+  bool _hasCommittedContext = false;
+  bool _requiresFreshAssignments = false;
   var _contextRevision = 0;
   var _shutdownGeneration = 0;
   Future<void>? _contextOperation;
   String? _resolvedClientName;
 
-  /// Creates a provider that owns its Datadog runtime lifecycle.
+  /// Creates a provider from a Datadog runtime configuration.
   ///
-  /// When [clientName] is omitted, a domain binding uses its domain as the
-  /// Datadog client name and the default binding uses
+  /// The domain name identifies stored snapshots. The default domain uses
   /// [DatadogFlags.defaultClientName].
-  DatadogOpenFeatureProvider({required this.configuration, this.clientName});
+  DatadogProvider.fromConfiguration(DatadogFlagsConfiguration configuration)
+    : _configuration = configuration;
 
   @override
   Stream<openfeature.ProviderEvent> get events => _events.stream;
 
+  /// Records exposures in `finallyAfter` when evaluation and all `before` and
+  /// `after` hooks succeeded. An exposure stands when a later `finallyAfter`
+  /// hook fails.
+  ///
+  /// Exposures need these hooks to run. Direct `resolve...Value` calls, and
+  /// wrappers that skip these hooks, leave the exposure unrecorded.
+  @override
+  late final List<openfeature.Hook> hooks = List.unmodifiable([
+    _ExposureAdmissionHook(_exposureFrames),
+  ]);
+
   @override
   openfeature.ProviderMetadata get metadata =>
-      const openfeature.ProviderMetadata(name: 'Datadog');
+      const openfeature.ProviderMetadata(name: datadogProviderName);
 
   @override
   Future<void> initialize(
@@ -87,8 +132,8 @@ final class DatadogOpenFeatureProvider
     String? domain,
   }) async {
     _requestedContext = context;
-    _resolvedClientName =
-        clientName ?? domain ?? DatadogFlags.defaultClientName;
+    _requiresContextRetry = false;
+    _resolvedClientName = domain ?? DatadogFlags.defaultClientName;
     await _runContextOperation(context, isInitialization: true);
   }
 
@@ -97,14 +142,45 @@ final class DatadogOpenFeatureProvider
     openfeature.EvaluationContext previousContext,
     openfeature.EvaluationContext newContext,
   ) async {
-    // Only initialization can recover through refresh before an active context
-    // exists. Failed reconciliation must be retried through OpenFeature.
-    _requestedContext = null;
-    // Sign-out must retire private assignments even if anonymous loading fails.
-    if (newContext.targetingKey == null) {
-      final previous = _activeRuntime;
-      _activeRuntime = null;
-      _retire(previous);
+    if (_fatalMessage case final message?) {
+      // OpenFeature needs a terminal event for each context-change operation.
+      _emitLoadError(message, fatal: true);
+      return;
+    }
+    // A successful reconciliation installs assignments for the requested context.
+    // Retained assignments remain eligible only for the same key and, in strict
+    // mode, the same targeting attributes, without a failure for that context.
+    _requestedContext = newContext;
+    _requiresContextRetry = true;
+    final requested = newContext.datadogContext;
+    final retained = _retainedRuntime;
+    final retainedContext = retained?.client.evaluationContext;
+    if (_activeRuntime == null &&
+        retained != null &&
+        retainedContext != null &&
+        !_requiresFreshAssignments &&
+        retainedContext.targetingKey == requested.targetingKey &&
+        (!requested.strictContextSwitching ||
+            targetingContextsMatch(retainedContext, requested))) {
+      _activeRuntime = retained;
+      _retainedRuntime = null;
+    }
+    final active = _activeRuntime;
+    final activeKey = active?.client.evaluationContext?.targetingKey ?? '';
+    if (active != null &&
+        (requested.targetingKey != activeKey ||
+            (requested.strictContextSwitching &&
+                !targetingContextsMatch(
+                  active.client.evaluationContext ??
+                      FlagsEvaluationContext.empty,
+                  requested,
+                )))) {
+      _withholdActiveAssignments();
+    }
+    if (_activeRuntime ?? _retainedRuntime case final previous?
+        when (previous.client.evaluationContext?.targetingKey ?? '') !=
+            requested.targetingKey) {
+      previous.client.cancelPendingLoad();
     }
     _events.add(
       openfeature.ProviderEvent(
@@ -117,12 +193,23 @@ final class DatadogOpenFeatureProvider
   /// Refreshes assignments for the active context.
   ///
   /// Waits for pending initialization or context reconciliation. After failed
-  /// sign-out, retry the context change through OpenFeature before refreshing.
+  /// reconciliation, retry the context change through OpenFeature before refreshing.
   ///
-  /// Before the first successful load, uses the requested initial context.
+  /// Before assignments have been activated, retries the initial context.
+  /// Activation emits ready, followed by stale when using stored assignments.
+  /// It does not emit configuration-changed. Failure without usable assignments
+  /// emits error. A retry replaces the pending initial assignment request.
+  /// Avoid retrying from every error event.
+  /// After a fatal configuration error, refresh does nothing. Register a new
+  /// provider with valid configuration to recover.
   ///
-  /// A successful refresh emits a configuration-changed event. A failed
-  /// refresh emits an error and preserves assignments for the active context.
+  /// After assignments have been activated, a successful refresh emits ready
+  /// followed by configuration-changed. A failed refresh preserves usable
+  /// assignments by default and emits error then stale. In strict mode, failure
+  /// emits error and withholds assignments until a successful fetch.
+  /// A retry keeps those assignments withheld.
+  /// Throws [StateError] before initialization, after shutdown, or after failed
+  /// context reconciliation.
   Future<void> refresh() async {
     final generation = _shutdownGeneration;
     while (_contextOperation != null) {
@@ -132,37 +219,73 @@ final class DatadogOpenFeatureProvider
     if (generation != _shutdownGeneration) {
       throw StateError('The provider shut down while refresh was waiting.');
     }
-    final activeContext = _activeRuntime?.client.evaluationContext;
-    final context = activeContext == null
-        ? _requestedContext
-        : openfeature.EvaluationContext(
-            targetingKey: activeContext.targetingKey,
-            attributes: activeContext.attributes,
-          );
-    if (context == null) {
+    if (_fatalMessage != null) return;
+    final context = _requestedContext;
+    if (context == null || _requiresContextRetry) {
       throw StateError(
         'Initialize or reconcile the provider before refreshing assignments.',
       );
     }
-    await _loadContext(context, isInitialization: false, isRefresh: true);
+    await _loadContext(
+      context,
+      isInitialization: !_hasCommittedContext,
+      isRefresh: _hasCommittedContext,
+    );
   }
 
   @override
   Future<void> shutdown() async {
+    _fatalMessage = null;
     _shutdownGeneration += 1;
     _contextRevision += 1;
+    final resources = _resources;
+    _resources = null;
     final activeRuntime = _activeRuntime;
     final pendingRuntime = _pendingRuntime;
+    final retainedRuntime = _retainedRuntime;
     _activeRuntime = null;
     _pendingRuntime = null;
     _resolvedClientName = null;
     _requestedContext = null;
+    _requiresContextRetry = false;
+    _hasCommittedContext = false;
+    _requiresFreshAssignments = false;
+    _retainedRuntime = null;
+    // A concurrent shutdown also waits for work that an earlier call started.
+    final previous = _lastShutdown;
+    final operation = Future.wait([
+      ?previous,
+      _shutdownRuntimes(
+        activeRuntime,
+        retainedRuntime,
+        pendingRuntime,
+        resources,
+      ),
+    ]);
+    _lastShutdown = operation;
+    try {
+      await operation;
+    } finally {
+      // Do not keep a settled failure for shutdowns after reinitialization.
+      if (identical(_lastShutdown, operation)) _lastShutdown = null;
+    }
+  }
+
+  Future<void> _shutdownRuntimes(
+    _ProviderRuntime? activeRuntime,
+    _ProviderRuntime? retainedRuntime,
+    _ProviderRuntime? pendingRuntime,
+    _ProviderResources? resources,
+  ) async {
     await Future.wait([
       ..._retiring,
       if (activeRuntime != null) _disableQuietly(activeRuntime),
+      if (retainedRuntime != null && !identical(retainedRuntime, activeRuntime))
+        _disableQuietly(retainedRuntime),
       if (pendingRuntime != null && !identical(pendingRuntime, activeRuntime))
         _disableQuietly(pendingRuntime),
     ]);
+    await resources?.shutdown();
   }
 
   @override
@@ -176,7 +299,14 @@ final class DatadogOpenFeatureProvider
       return _notReady(defaultValue);
     }
     return _resolution(
-      client.getBooleanDetails(key: flagKey, defaultValue: defaultValue),
+      _admit(
+        flagKey,
+        client.resolveDeferringExposure(
+          key: flagKey,
+          defaultValue: defaultValue,
+          requestedType: FlagVariationType.boolean,
+        ),
+      ),
       defaultValue,
     );
   }
@@ -192,7 +322,14 @@ final class DatadogOpenFeatureProvider
       return _notReady(defaultValue);
     }
     return _resolution(
-      client.getStringDetails(key: flagKey, defaultValue: defaultValue),
+      _admit(
+        flagKey,
+        client.resolveDeferringExposure(
+          key: flagKey,
+          defaultValue: defaultValue,
+          requestedType: FlagVariationType.string,
+        ),
+      ),
       defaultValue,
     );
   }
@@ -208,7 +345,14 @@ final class DatadogOpenFeatureProvider
       return _notReady(defaultValue);
     }
     return _resolution(
-      client.getIntegerDetails(key: flagKey, defaultValue: defaultValue),
+      _admit(
+        flagKey,
+        client.resolveDeferringExposure(
+          key: flagKey,
+          defaultValue: defaultValue,
+          requestedType: FlagVariationType.integer,
+        ),
+      ),
       defaultValue,
     );
   }
@@ -224,7 +368,14 @@ final class DatadogOpenFeatureProvider
       return _notReady(defaultValue);
     }
     return _resolution(
-      client.getDoubleDetails(key: flagKey, defaultValue: defaultValue),
+      _admit(
+        flagKey,
+        client.resolveDeferringExposure(
+          key: flagKey,
+          defaultValue: defaultValue,
+          requestedType: FlagVariationType.float,
+        ),
+      ),
       defaultValue,
     );
   }
@@ -240,9 +391,14 @@ final class DatadogOpenFeatureProvider
       return _notReady(defaultValue);
     }
 
-    final details = client.getStructureDetails(
-      key: flagKey,
-      defaultValue: defaultValue,
+    final details = _admit(
+      flagKey,
+      client.resolveDeferringExposure(
+        key: flagKey,
+        defaultValue: defaultValue,
+        requestedType: FlagVariationType.object,
+        valueGuard: (value) => value is Map<String, Object?>,
+      ),
     );
     final errorCode = details.error?.openFeatureCode;
     if (errorCode != null) {
@@ -299,12 +455,13 @@ final class DatadogOpenFeatureProvider
       return;
     }
 
-    if (configuration.datadogConfig == null) {
-      _emitLoadError('Datadog Flags configuration is required.');
+    final datadogConfig = _configuration.datadogConfig;
+    if (datadogConfig == null) {
+      _emitLoadError('Datadog Flags configuration is required.', fatal: true);
       return;
     }
 
-    final budget = configuration.initializationTimeout;
+    final budget = _configuration.initializationTimeout;
     if (budget == null ||
         budget <= Duration.zero ||
         budget > maxInitializationTimeout) {
@@ -312,32 +469,28 @@ final class DatadogOpenFeatureProvider
         'initializationTimeout must be positive and at most '
         '${maxInitializationTimeout.inSeconds} seconds. It must expire '
         'before the OpenFeature lifecycle timeout.',
+        fatal: true,
       );
       return;
     }
 
-    final owner = DatadogFlags();
     _ProviderRuntime? runtime;
     var initializationReturned = false;
     try {
-      await owner.enable(configuration: configuration);
-      if (revision != _contextRevision) {
-        await _disableOwnerQuietly(owner);
-        return;
-      }
-      final client = owner.sharedClient(
-        name: _resolvedClientName ?? DatadogFlags.defaultClientName,
+      final resources = _resources ??= _ProviderResources(
+        FlagsRuntime(
+          configuration: _configuration,
+          datadogConfig: datadogConfig,
+          httpClient: _configuration.httpClient ?? http.Client(),
+          flagSelectionDropLog: _flagSelectionDropLog,
+        ),
+        ownsHttpClient: _configuration.httpClient == null,
       );
-      if (client is! DefaultDatadogFlagsClient) {
-        await _disableOwnerQuietly(owner);
-        _emitLoadError(
-          'The Datadog client does not expose assignment lifecycle state.',
-        );
-        return;
-      }
-
+      final client = resources.createClient(
+        _resolvedClientName ?? DatadogFlags.defaultClientName,
+      );
       final lifecycle = client as DatadogFlagsClientLifecycle;
-      final candidate = _ProviderRuntime(owner, client);
+      final candidate = _ProviderRuntime(client);
       runtime = candidate;
       _pendingRuntime = candidate;
       candidate.statusSubscription = lifecycle.statusChanges.listen((status) {
@@ -376,11 +529,22 @@ final class DatadogOpenFeatureProvider
         if (!identical(_activeRuntime, runtime)) {
           await _disableQuietly(runtime);
         }
-      } else if (!identical(_activeRuntime?.owner, owner)) {
-        await _disableOwnerQuietly(owner);
       }
       if (revision == _contextRevision) {
+        if ((_requestedContext?.datadogContext.strictContextSwitching ??
+                false) &&
+            (_activeRuntime != null || !_hasCommittedContext)) {
+          _requiresFreshAssignments = true;
+          _withholdActiveAssignments();
+        }
         _emitLoadError('Datadog provider initialization failed: $error');
+        if (_activeRuntime != null) {
+          _events.add(
+            openfeature.ProviderEvent(
+              type: openfeature.ProviderEventType.stale,
+            ),
+          );
+        }
       }
     }
   }
@@ -399,16 +563,40 @@ final class DatadogOpenFeatureProvider
       return;
     }
 
-    if (isRefresh && status == DatadogFlagsClientStatus.stale) {
+    if (isInitialization &&
+        _requiresFreshAssignments &&
+        (status == DatadogFlagsClientStatus.notReady ||
+            status == DatadogFlagsClientStatus.stale)) {
+      _emitLoadError(
+        'Fresh Datadog assignments are not available before the initialization deadline.',
+      );
+      return;
+    }
+
+    if ((isRefresh || _requiresFreshAssignments) &&
+        status != DatadogFlagsClientStatus.ready) {
       _pendingRuntime = null;
       _retire(runtime);
-      _emitLoadError('Datadog assignment refresh failed.');
-      _events.add(
-        openfeature.ProviderEvent(
-          type: openfeature.ProviderEventType.stale,
-          message: 'Using existing Datadog assignments.',
+      if (_requestedContext?.datadogContext.strictContextSwitching ?? false) {
+        _requiresFreshAssignments = true;
+        _withholdActiveAssignments();
+      }
+      _emitLoadError(
+        _loadMessage(
+          runtime,
+          isRefresh
+              ? 'Datadog assignment refresh failed.'
+              : 'Datadog context reconciliation failed.',
         ),
       );
+      if (_activeRuntime != null) {
+        _events.add(
+          openfeature.ProviderEvent(
+            type: openfeature.ProviderEventType.stale,
+            message: 'Using existing Datadog assignments.',
+          ),
+        );
+      }
       return;
     }
 
@@ -428,17 +616,32 @@ final class DatadogOpenFeatureProvider
           // A late candidate cannot silently change that context afterwards.
           _pendingRuntime = null;
           _retire(runtime);
+          if (_activeRuntime != null &&
+              (_requestedContext?.datadogContext.strictContextSwitching ??
+                  false)) {
+            _requiresFreshAssignments = true;
+            _withholdActiveAssignments();
+          }
         }
         _emitLoadError(
           'Datadog assignments are not available before the initialization '
           'deadline.',
         );
       case DatadogFlagsClientStatus.error:
+        if ((_requestedContext?.datadogContext.strictContextSwitching ??
+                false) &&
+            (_activeRuntime != null || !_hasCommittedContext)) {
+          _requiresFreshAssignments = true;
+          _withholdActiveAssignments();
+        }
         _pendingRuntime = null;
         await _disableQuietly(runtime);
         if (revision == _contextRevision) {
           _emitLoadError(
-            'Datadog assignments are not available for the requested context.',
+            _loadMessage(
+              runtime,
+              'Datadog assignments are not available for the requested context.',
+            ),
           );
         }
     }
@@ -459,8 +662,23 @@ final class DatadogOpenFeatureProvider
 
     if (identical(_activeRuntime, runtime)) {
       if (status == DatadogFlagsClientStatus.ready) {
+        _requiresFreshAssignments = false;
         _events.add(
           openfeature.ProviderEvent(type: openfeature.ProviderEventType.ready),
+        );
+      } else if (status == DatadogFlagsClientStatus.stale &&
+          runtime.client.lastLoadError != null) {
+        _emitLoadError(
+          _loadMessage(runtime, 'Datadog assignment loading failed.'),
+        );
+        _events.add(
+          openfeature.ProviderEvent(type: openfeature.ProviderEventType.stale),
+        );
+      } else if (status == DatadogFlagsClientStatus.error) {
+        _requiresFreshAssignments = true;
+        _withholdActiveAssignments();
+        _emitLoadError(
+          _loadMessage(runtime, 'Datadog assignment loading failed.'),
         );
       }
       return;
@@ -505,11 +723,18 @@ final class DatadogOpenFeatureProvider
       return;
     }
 
-    final previous = _activeRuntime;
-    if (previous != null && !identical(previous, runtime)) {
-      runtime.client.inheritTelemetry(previous.client);
+    if (_requiresFreshAssignments && status != DatadogFlagsClientStatus.ready) {
+      return;
     }
+    final previous = _activeRuntime;
+    final replacedRuntime = previous ?? _retainedRuntime;
+    _retainedRuntime = null;
     _activeRuntime = runtime;
+    _hasCommittedContext = true;
+    if (status == DatadogFlagsClientStatus.ready) {
+      _requiresFreshAssignments = false;
+    }
+    if (!isRefresh) _requiresContextRetry = false;
     if (identical(_pendingRuntime, runtime)) {
       _pendingRuntime = null;
     }
@@ -533,15 +758,25 @@ final class DatadogOpenFeatureProvider
       _events.add(
         openfeature.ProviderEvent(
           type: openfeature.ProviderEventType.stale,
-          message:
-              'Using existing Datadog assignments. Fresh assignments '
-              'are not available.',
+          message: _loadMessage(
+            runtime,
+            'Using existing Datadog assignments. Fresh assignments are not available.',
+          ),
         ),
       );
     }
-    if (previous != null && !identical(previous, runtime)) {
-      _retire(previous);
+    if (replacedRuntime != null && !identical(replacedRuntime, runtime)) {
+      _retire(replacedRuntime);
     }
+  }
+
+  void _withholdActiveAssignments() {
+    final active = _activeRuntime;
+    if (active == null) return;
+    _activeRuntime = null;
+    _retainedRuntime = active;
+    unawaited(active.statusSubscription?.cancel());
+    active.statusSubscription = null;
   }
 
   bool _isCurrent(_ProviderRuntime runtime, int revision) {
@@ -561,26 +796,56 @@ final class DatadogOpenFeatureProvider
     try {
       await runtime?.disable();
     } on Object {
-      // Assignment readiness must not be replaced by a teardown error from an
-      // inactive runtime. Datadog runtime shutdown already bounds its uploads.
+      // Preserve assignment readiness when an inactive repository fails to close.
     }
   }
 
-  static Future<void> _disableOwnerQuietly(DatadogFlags owner) async {
-    try {
-      await owner.disable();
-    } on Object {
-      // Preserve the assignment lifecycle result when cleanup also fails.
+  String _loadMessage(_ProviderRuntime runtime, String message) {
+    final error = runtime.client.lastLoadError;
+    if (error is FlagsException && error.type == FlagsErrorType.networkError) {
+      return '$message ${error.message}';
     }
+    if (error is FlagsException) return '$message ${error.type.name}.';
+    return message;
   }
 
-  void _emitLoadError(String message) {
+  void _emitLoadError(String message, {bool fatal = false}) {
+    if (fatal) _fatalMessage = message;
     _events.add(
       openfeature.ProviderEvent(
         type: openfeature.ProviderEventType.error,
-        errorCode: openfeature.ErrorCode.general,
+        errorCode: fatal
+            ? openfeature.ErrorCode.providerFatal
+            : openfeature.ErrorCode.general,
         message: message,
       ),
+    );
+  }
+
+  FlagDetails<T> _admit<T>(
+    String flagKey,
+    ({FlagDetails<T> details, PendingExposure? exposure}) resolution,
+  ) {
+    final exposure = resolution.exposure;
+    final details = resolution.details;
+    if (exposure == null) return details;
+    // Without a frame from the provider hook, nothing records the exposure.
+    if (_exposureFrames.lastOrNull case final frame?
+        when frame.flagKey == flagKey) {
+      frame.exposure = exposure;
+    }
+    return FlagDetails(
+      key: details.key,
+      value: details.value,
+      variant: details.variant,
+      reason: details.reason,
+      error: details.error,
+      evaluationTelemetryOptedOut: details.evaluationTelemetryOptedOut,
+      flagMetadata: {
+        ...details.flagMetadata,
+        datadogInternalDoLogMetadata: true,
+        splitSerialIdMetadata: ?exposure.assignment.serialId,
+      },
     );
   }
 
@@ -603,15 +868,31 @@ final class DatadogOpenFeatureProvider
     );
   }
 
-  static openfeature.ResolutionDetails<T> _notReady<T extends Object>(
-    T defaultValue,
-  ) {
+  openfeature.ResolutionDetails<T> _notReady<T extends Object>(T defaultValue) {
     return openfeature.ResolutionDetails(
       value: defaultValue,
-      errorCode: openfeature.ErrorCode.providerNotReady,
-      errorMessage: 'The Datadog provider has not loaded assignments.',
+      errorCode: _fatalMessage == null
+          ? openfeature.ErrorCode.providerNotReady
+          : openfeature.ErrorCode.providerFatal,
+      errorMessage:
+          _fatalMessage ?? 'The Datadog provider has not loaded assignments.',
       reason: 'ERROR',
+      flagMetadata: {
+        if (_notReadyTelemetryOptedOut) evaluationTelemetryOptOutMetadata: true,
+      },
     );
+  }
+
+  // Withheld assignments keep their opt-out until the next subject installs.
+  bool get _notReadyTelemetryOptedOut {
+    if (!_configuration.enableEvaluationTelemetryOptOutParameter) return false;
+    if (_retainedRuntime?.client.evaluationTelemetryOptedOut ?? false) {
+      return true;
+    }
+    final control = _requestedContext
+        ?.datadogContext
+        .attributes[FlagsEvaluationContext.evaluationTelemetryOptOutKey];
+    return control is bool && control;
   }
 
   static Object? _immutableJsonValue(Object? value) {
@@ -627,26 +908,110 @@ final class DatadogOpenFeatureProvider
   }
 }
 
+/// Resources shared by every context revision of one provider.
+final class _ProviderResources {
+  final FlagsRuntime flagsRuntime;
+  final bool ownsHttpClient;
+  final ExposureLogger exposureLogger;
+  final EvaluationAggregator evaluationAggregator;
+  Future<void>? _shutdown;
+
+  _ProviderResources(this.flagsRuntime, {required this.ownsHttpClient})
+    : exposureLogger = ExposureLogger(flagsRuntime),
+      evaluationAggregator = EvaluationAggregator(flagsRuntime);
+
+  DefaultDatadogFlagsClient createClient(String name) {
+    return DefaultDatadogFlagsClient(
+      name: name,
+      repository: FlagsRepository.forRuntime(flagsRuntime, clientName: name),
+      exposureLogger: exposureLogger,
+      evaluationAggregator: evaluationAggregator,
+      ownsTelemetry: false,
+    );
+  }
+
+  // Every caller gets the same drain. The first call starts it, and later calls
+  // return its future, so telemetry is flushed and the client closed once.
+  Future<void> shutdown() => _shutdown ??= _drain();
+
+  Future<void> _drain() async {
+    try {
+      await Future.wait([
+        exposureLogger.shutdown(),
+        evaluationAggregator.shutdown(),
+      ]);
+    } finally {
+      if (ownsHttpClient) flagsRuntime.httpClient.close();
+    }
+  }
+}
+
 final class _ProviderRuntime {
-  final DatadogFlags owner;
   final DefaultDatadogFlagsClient client;
   StreamSubscription<DatadogFlagsClientStatus>? statusSubscription;
   Future<void>? _disabling;
 
-  _ProviderRuntime(this.owner, this.client);
+  _ProviderRuntime(this.client);
 
   Future<void> disable() => _disabling ??= _disable();
 
   Future<void> _disable() async {
     await statusSubscription?.cancel();
-    await owner.disable();
+    await client.shutdown();
+  }
+}
+
+final class _ExposureFrame {
+  final String flagKey;
+  PendingExposure? exposure;
+
+  _ExposureFrame(this.flagKey);
+}
+
+final class _ExposureAdmissionHook extends openfeature.HookAdapter {
+  static const _frameKey = 'datadog.exposureFrame';
+
+  final List<_ExposureFrame> _frames;
+
+  _ExposureAdmissionHook(this._frames);
+
+  @override
+  void before(openfeature.HookContext context, openfeature.HookHints hints) {
+    final frame = _ExposureFrame(context.flagKey);
+    _frames.add(frame);
+    context.hookData[_frameKey] = frame;
+  }
+
+  @override
+  void finallyAfter(
+    openfeature.HookContext context,
+    openfeature.FlagEvaluationDetails<Object> details,
+    openfeature.HookHints hints,
+  ) {
+    markDatadogEvaluation(details);
+    final frame = context.hookData.remove(_frameKey);
+    if (frame is! _ExposureFrame) return;
+    _frames.remove(frame);
+    final exposure = frame.exposure;
+    if (exposure == null || details.errorCode != null) return;
+    // record() returns before any code that can throw, so a throw means a
+    // new exposure.
+    var isCacheHit = false;
+    try {
+      isCacheHit = exposure.record();
+    } finally {
+      recordExposureDecision(details, isCacheHit: isCacheHit);
+    }
   }
 }
 
 extension _DatadogContext on openfeature.EvaluationContext {
   FlagsEvaluationContext get datadogContext => FlagsEvaluationContext(
     targetingKey: targetingKey,
-    attributes: attributes,
+    attributes: {
+      for (final MapEntry(:key, :value) in attributes.entries)
+        key: _jsonAttribute(value),
+    },
   );
 }
 
@@ -659,4 +1024,21 @@ extension _OpenFeatureError on FlagEvaluationError {
   };
 
   String get message => 'Datadog flag evaluation failed with $code.';
+}
+
+Object? _jsonAttribute(Object? value) => switch (value) {
+  DateTime() => value.toUtc().toIso8601String(),
+  double() when !value.isFinite => null,
+  Map<String, Object?>() => {
+    for (final MapEntry(:key, :value) in value.entries)
+      key: _jsonAttribute(value),
+  },
+  List<Object?>() => [for (final item in value) _jsonAttribute(item)],
+  _ => value,
+};
+
+/// Test access to the exposure frames of a [DatadogProvider].
+@visibleForTesting
+extension DatadogProviderTesting on DatadogProvider {
+  int get openExposureFrames => _exposureFrames.length;
 }

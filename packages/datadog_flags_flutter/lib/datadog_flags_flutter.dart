@@ -8,17 +8,23 @@
 
 export 'package:datadog_flags/datadog_flags.dart'
     show
-        DatadogOpenFeatureProvider,
+        DatadogProvider,
         DatadogFlagsConfig,
         DatadogFlagsClient,
         DatadogFlagsConfiguration,
         DatadogFlagsSite,
         DatadogFlagsStore,
+        ExposureCallback,
+        ExposureEvaluation,
+        ExposureHook,
         FlagDetails,
         FlagEvaluationError,
         FlagsInitializationTimeoutException,
+        FlagsLoggerLevel,
         FlagsData,
-        FlagsEvaluationContext;
+        FlagSelection,
+        FlagsEvaluationContext,
+        strictContextSwitchingAttribute;
 
 export 'src/datadog_flags_plugin.dart';
 
