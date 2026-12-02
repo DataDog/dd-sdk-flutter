@@ -44,6 +44,11 @@ update_clone() {
     exit 1
   fi
   remote_git -C "$REPO" fetch -q origin "+$BRANCH:refs/remotes/origin/$BRANCH"
+  if git -C "$REPO" show-ref --verify --quiet "refs/heads/$BRANCH" &&
+    ! git -C "$REPO" merge-base --is-ancestor "$BRANCH" "origin/$BRANCH"; then
+    echo "❌ $REPO has unpushed commits on $BRANCH. Push them with \`git -C $REPO push origin $BRANCH\` first." >&2
+    exit 1
+  fi
   git -C "$REPO" checkout -q -B "$BRANCH" --track "origin/$BRANCH"
 }
 
@@ -52,6 +57,10 @@ sha1() {
 }
 
 pull() {
+  if [ ! -d "$SNAPSHOTS/pointers" ]; then
+    echo "❌ No pointers in $SNAPSHOTS/pointers." >&2
+    exit 1
+  fi
   rm -rf "$SNAPSHOTS/png"
   local count=0
   while IFS= read -r -d '' pointer; do
@@ -72,6 +81,25 @@ pull() {
 }
 
 push() {
+  if [ -z "$(find "$SNAPSHOTS/png" -type f -not -path '*/.*' 2>/dev/null)" ]; then
+    echo "❌ No images in $SNAPSHOTS/png. Run \`melos sr_snapshots:pull\` or generate them first." >&2
+    exit 1
+  fi
+  # Every committed golden must have a local image, so a partial set of images
+  # can't drop pointers. To remove a golden, delete its pointer too.
+  local missing=0
+  while IFS= read -r -d '' pointer; do
+    local name=${pointer#"$SNAPSHOTS/pointers/"}
+    name=${name%.json}
+    if [ ! -f "$SNAPSHOTS/png/$name" ]; then
+      echo "❌ No local image for $name." >&2
+      missing=$((missing + 1))
+    fi
+  done < <(find "$SNAPSHOTS/pointers" -type f -name '*.json' -print0 2>/dev/null)
+  if [ "$missing" -gt 0 ]; then
+    echo "Run \`melos sr_snapshots:pull\` first. To remove a golden, delete its pointer too." >&2
+    exit 1
+  fi
   rm -rf "$SNAPSHOTS/pointers"
   while IFS= read -r -d '' image; do
     local name=${image#"$SNAPSHOTS/png/"}
@@ -97,7 +125,7 @@ push() {
 }
 
 case "${1:-}" in
-  pull) update_clone && pull ;;
-  push) update_clone && push ;;
+  pull) update_clone; pull ;;
+  push) update_clone; push ;;
   *) echo "Usage: $0 pull|push" >&2; exit 64 ;;
 esac
