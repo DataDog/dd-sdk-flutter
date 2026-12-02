@@ -854,6 +854,11 @@ openfeature-min-version-test:
     - fvm exec dart pub get
     - fvm exec dart analyze .
     - fvm exec dart test
+    # pubspec_overrides.yaml from `melos bootstrap` in .pre-tart links the local datadog_flags.
+    - cd ../datadog_flags_flutter
+    - fvm exec flutter pub get
+    - fvm exec flutter analyze lib test
+    - fvm exec flutter test
     - cd ../../tools/openfeature_conformance
     - fvm exec dart pub get
     - fvm exec dart analyze .
