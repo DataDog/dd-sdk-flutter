@@ -5,7 +5,6 @@
 import 'package:datadog_session_replay/src/capture/capture_node.dart';
 import 'package:datadog_session_replay/src/capture/recorder.dart';
 import 'package:datadog_session_replay/src/extensions.dart';
-import 'package:datadog_session_replay/src/sr_data_models.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,19 +103,14 @@ void main() {
     });
   });
 
-  group('SRShapeStyle cornerRadius', () {
-    test('keeps finite corner radii', () {
-      expect(SRShapeStyle(cornerRadius: 4.0).cornerRadius, 4.0);
-      expect(SRShapeStyle().cornerRadius, 0.0);
-    });
-
-    test('clamps non-finite corner radii to zero', () {
-      expect(SRShapeStyle(cornerRadius: double.nan).cornerRadius, 0.0);
-      expect(SRShapeStyle(cornerRadius: double.infinity).cornerRadius, 0.0);
-      expect(
-        SRShapeStyle(cornerRadius: double.negativeInfinity).cornerRadius,
-        0.0,
-      );
-    });
+  group('SafeDouble.finiteOr', () {
+    for (final (value, expected) in [
+      (4.0, 4.0),
+      (double.nan, 0.0),
+      (double.infinity, 0.0),
+      (double.negativeInfinity, 0.0),
+    ]) {
+      test('$value -> $expected', () => expect(value.finiteOr(), expected));
+    }
   });
 }

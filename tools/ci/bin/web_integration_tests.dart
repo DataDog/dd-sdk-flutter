@@ -19,8 +19,6 @@ const fileExclude = [
   // Web Kiosk support does not start new sessions on manual view starts or SPA
   // navigation
   'rum_kiosk_test.dart',
-  // Web does not yet support mapping
-  'rum_mapping_test.dart',
   // Web does not support dart:io clients
   'tracking_http_client_test.dart',
   // Web does not support isolates
