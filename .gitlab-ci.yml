@@ -658,6 +658,8 @@ push-release-trigger-tag:
 feature-flags-fixtures-update:
   stage: build
   needs: []
+  # One update at a time, so a schedule and a manual run can't both open a PR.
+  resource_group: feature-flags-fixtures-update
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "develop"'
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
