@@ -22,7 +22,18 @@ GOLDENS="$ROOT/packages/datadog_session_replay/example/golden_test/goldens"
 REPO="${GOLDENS_CLONE:-$ROOT/../dd-mobile-session-replay-snapshots}"
 BRANCH=snapshots
 REMOTE="$REPO/flutter"
-API=https://api.github.com/repos/DataDog/dd-mobile-session-replay-snapshots/contents
+TARBALL=https://api.github.com/repos/DataDog/dd-mobile-session-replay-snapshots/tarball/$BRANCH
+
+# On CI, GH_TOKEN holds a read-only token. Instead of cloning, this downloads
+# the branch through the GitHub API into a temporary folder, because CI runners
+# route git's github.com traffic through a mirror that doesn't serve this
+# private repository to public ones. The iOS images are skipped.
+download_snapshots() {
+  REPO=$(mktemp -d)
+  trap 'rm -rf "$REPO"' EXIT
+  curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$TARBALL" |
+    tar -xzf - -C "$REPO" --strip-components=1 --exclude='*/ios/*'
+}
 
 update_clone() {
   if [ ! -d "$REPO/.git" ]; then
@@ -46,20 +57,12 @@ sha1() {
   if command -v shasum >/dev/null; then shasum -a 1 "$1"; else sha1sum "$1"; fi | cut -d' ' -f1
 }
 
-# Copies the stored image <hash>.<extension> to <target>, from the GitHub API
-# when GH_TOKEN is set and from the clone otherwise. Fails if it isn't stored.
+# Copies the stored image <hash>.<extension> to <target>. Fails if it isn't
+# stored or its content doesn't match the hash.
 fetch_image() {
   local hash=$1 extension=$2 target=$3
-  local path="flutter/${hash:0:1}/$hash.$extension"
-  if [ -n "${GH_TOKEN:-}" ]; then
-    curl -fsSL --retry 3 -o "$target" \
-      -H "Authorization: Bearer $GH_TOKEN" \
-      -H "Accept: application/vnd.github.raw" \
-      "$API/$path?ref=$BRANCH" || return 1
-  else
-    [ -f "$REPO/$path" ] && cp "$REPO/$path" "$target" || return 1
-  fi
-  [ "$(sha1 "$target")" = "$hash" ]
+  local path="$REPO/flutter/${hash:0:1}/$hash.$extension"
+  [ -f "$path" ] && cp "$path" "$target" && [ "$(sha1 "$target")" = "$hash" ]
 }
 
 pull() {
@@ -130,7 +133,7 @@ push() {
 
 case "${1:-}" in
   pull)
-    if [ -z "${GH_TOKEN:-}" ]; then update_clone; fi
+    if [ -n "${GH_TOKEN:-}" ]; then download_snapshots; else update_clone; fi
     pull
     ;;
   push) update_clone; push ;;
