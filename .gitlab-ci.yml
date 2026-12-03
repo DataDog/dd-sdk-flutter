@@ -215,7 +215,7 @@ golden-test-flutter:
   interruptible: true
   except: [schedules]
   tags:
-    - macos:sequoia
+    - macos:sequoia-arm64
     - specific:true
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
