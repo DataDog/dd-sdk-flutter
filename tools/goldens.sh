@@ -14,7 +14,7 @@
 #   pull: replaces the local images with the ones the pointers reference.
 #   push: uploads the new local images and rewrites the pointers. Commit them afterwards.
 #
-# On CI, GH_TOKEN holds a read-only token to clone over HTTPS. Locally, it uses SSH.
+# Locally, both commands use an SSH clone of the snapshots repository.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,28 +22,18 @@ GOLDENS="$ROOT/packages/datadog_session_replay/example/golden_test/goldens"
 REPO="${GOLDENS_CLONE:-$ROOT/../dd-mobile-session-replay-snapshots}"
 BRANCH=snapshots
 REMOTE="$REPO/flutter"
-
-remote_git() {
-  if [ -n "${GH_TOKEN:-}" ]; then
-    # In a header, so the token isn't saved in the clone's .git/config.
-    git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64)" "$@"
-  else
-    git "$@"
-  fi
-}
+API=https://api.github.com/repos/DataDog/dd-mobile-session-replay-snapshots/contents
 
 update_clone() {
   if [ ! -d "$REPO/.git" ]; then
-    local url=git@github.com:DataDog/dd-mobile-session-replay-snapshots.git
-    [ -n "${GH_TOKEN:-}" ] && url=https://github.com/DataDog/dd-mobile-session-replay-snapshots.git
-    remote_git clone -q --branch "$BRANCH" "$url" "$REPO"
+    git clone -q --branch "$BRANCH" git@github.com:DataDog/dd-mobile-session-replay-snapshots.git "$REPO"
     return
   fi
   if [ -n "$(git -C "$REPO" status --porcelain)" ]; then
     echo "❌ $REPO has uncommitted changes. Commit or discard them first." >&2
     exit 1
   fi
-  remote_git -C "$REPO" fetch -q origin "+$BRANCH:refs/remotes/origin/$BRANCH"
+  git -C "$REPO" fetch -q origin "+$BRANCH:refs/remotes/origin/$BRANCH"
   if git -C "$REPO" show-ref --verify --quiet "refs/heads/$BRANCH" &&
     ! git -C "$REPO" merge-base --is-ancestor "$BRANCH" "origin/$BRANCH"; then
     echo "❌ $REPO has unpushed commits on $BRANCH. Push them with \`git -C $REPO push origin $BRANCH\` first." >&2
@@ -54,6 +44,22 @@ update_clone() {
 
 sha1() {
   if command -v shasum >/dev/null; then shasum -a 1 "$1"; else sha1sum "$1"; fi | cut -d' ' -f1
+}
+
+# Copies the stored image <hash>.<extension> to <target>, from the GitHub API
+# when GH_TOKEN is set and from the clone otherwise. Fails if it isn't stored.
+fetch_image() {
+  local hash=$1 extension=$2 target=$3
+  local path="flutter/${hash:0:1}/$hash.$extension"
+  if [ -n "${GH_TOKEN:-}" ]; then
+    curl -fsSL --retry 3 -o "$target" \
+      -H "Authorization: Bearer $GH_TOKEN" \
+      -H "Accept: application/vnd.github.raw" \
+      "$API/$path?ref=$BRANCH" || return 1
+  else
+    [ -f "$REPO/$path" ] && cp "$REPO/$path" "$target" || return 1
+  fi
+  [ "$(sha1 "$target")" = "$hash" ]
 }
 
 pull() {
@@ -68,13 +74,11 @@ pull() {
     name=${name%.json}
     local hash
     hash=$(sed -E 's/.*"hash":"([0-9a-f]+)".*/\1/' "$pointer")
-    local image="$REMOTE/${hash:0:1}/$hash.${name##*.}"
-    if [ ! -f "$image" ]; then
+    mkdir -p "$(dirname "$GOLDENS/png/$name")"
+    if ! fetch_image "$hash" "${name##*.}" "$GOLDENS/png/$name"; then
       echo "❌ No image for $name ($hash). Whoever changed its pointer must run \`melos goldens:push\`." >&2
       exit 1
     fi
-    mkdir -p "$(dirname "$GOLDENS/png/$name")"
-    cp "$image" "$GOLDENS/png/$name"
     count=$((count + 1))
   done < <(find "$GOLDENS/pointers" -type f -name '*.json' -print0)
   echo "✅ Pulled $count image(s)"
@@ -125,7 +129,10 @@ push() {
 }
 
 case "${1:-}" in
-  pull) update_clone; pull ;;
+  pull)
+    if [ -z "${GH_TOKEN:-}" ]; then update_clone; fi
+    pull
+    ;;
   push) update_clone; push ;;
   *) echo "Usage: $0 pull|push" >&2; exit 64 ;;
 esac
