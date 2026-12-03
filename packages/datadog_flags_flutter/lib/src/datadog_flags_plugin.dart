@@ -111,12 +111,19 @@ class DatadogFlagsPlugin extends DatadogPlugin {
         addRumFeatureFlagEvaluation: _rumIntegrationEnabled
             ? _addRumFeatureFlagEvaluation
             : null,
+        enableEvaluationTelemetryOptOutParameter:
+            _flagsConfiguration.enableEvaluationTelemetryOptOutParameter,
       ),
     );
   }
 
   /// Clears in-memory and stored assignments for all integrated clients.
-  Future<void> reset() => _flags.reset();
+  Future<void> reset() {
+    for (final client in _clients.values) {
+      client._resetTelemetryPolicy();
+    }
+    return _flags.reset();
+  }
 
   @override
   void shutdown() {
@@ -170,6 +177,8 @@ class DatadogFlagsPlugin extends DatadogPlugin {
       trackExposures: _flagsConfiguration.trackExposures,
       customEvaluationEndpoint: _flagsConfiguration.customEvaluationEndpoint,
       trackEvaluations: _flagsConfiguration.trackEvaluations,
+      enableEvaluationTelemetryOptOutParameter:
+          _flagsConfiguration.enableEvaluationTelemetryOptOutParameter,
       evaluationFlushInterval: _flagsConfiguration.evaluationFlushInterval,
       httpClient: _flagsConfiguration.httpClient,
       datadogConfig: flagsDatadogConfig,
@@ -191,6 +200,8 @@ class DatadogFlagsPlugin extends DatadogPlugin {
 class DatadogFlutterFlagsClient implements DatadogFlagsClient {
   final Future<DatadogFlagsClient> Function() _resolveDelegate;
   final void Function(String key, Object value)? _addRumFeatureFlagEvaluation;
+  final bool _enableEvaluationTelemetryOptOutParameter;
+  bool _evaluationTelemetryOptedOut = false;
 
   DatadogFlagsClient? _delegate;
   Future<DatadogFlagsClient>? _pendingResolve;
@@ -207,11 +218,18 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
     required Future<DatadogFlagsClient> Function() resolveDelegate,
     required void Function(String key, Object value)?
     addRumFeatureFlagEvaluation,
+    bool enableEvaluationTelemetryOptOutParameter = false,
   }) : _resolveDelegate = resolveDelegate,
+       _enableEvaluationTelemetryOptOutParameter =
+           enableEvaluationTelemetryOptOutParameter,
        _addRumFeatureFlagEvaluation = addRumFeatureFlagEvaluation;
 
   @override
   Future<void> initialize(FlagsEvaluationContext context) async {
+    final control =
+        context.attributes[FlagsEvaluationContext.evaluationTelemetryOptOutKey];
+    _evaluationTelemetryOptedOut =
+        _enableEvaluationTelemetryOptOutParameter && control is bool && control;
     final delegate = _resolvedDelegate ?? await _delegateOrResolve();
     if (!_isShutdown) await delegate.initialize(context);
   }
@@ -288,6 +306,7 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
 
   @override
   Future<void> reset() async {
+    _evaluationTelemetryOptedOut = false;
     final delegate = _resolvedDelegate ?? await _delegateOrResolve();
     if (!_isShutdown) await delegate.reset();
   }
@@ -297,9 +316,14 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
 
   Future<void> _shutdown() async {
     _isShutdown = true;
+    _evaluationTelemetryOptedOut = false;
     final delegate = _delegate;
     _delegate = null;
     await delegate?.shutdown();
+  }
+
+  void _resetTelemetryPolicy() {
+    _evaluationTelemetryOptedOut = false;
   }
 
   // Preserve call order while initial delegate resolution is still pending.
@@ -327,10 +351,25 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
 
   FlagDetails<T> _trackRumEvaluation<T>(FlagDetails<T> details) {
     final variant = details.variant;
-    if (details.error == null && variant != null) {
+    if (!_evaluationTelemetryOptedOut &&
+        !details.evaluationTelemetryOptedOut &&
+        details.error == null &&
+        variant != null) {
       _addRumFeatureFlagEvaluation?.call(details.key, variant);
     }
-    return details;
+    if (!_evaluationTelemetryOptedOut || details.evaluationTelemetryOptedOut) {
+      return details;
+    }
+    // An unconfigured core does not know this client's opt-out decision.
+    return FlagDetails(
+      key: details.key,
+      value: details.value,
+      variant: details.variant,
+      reason: details.reason,
+      error: details.error,
+      evaluationTelemetryOptedOut: true,
+      flagMetadata: details.flagMetadata,
+    );
   }
 
   FlagDetails<T> _providerNotReady<T>({
@@ -341,6 +380,7 @@ class DatadogFlutterFlagsClient implements DatadogFlagsClient {
       key: key,
       value: defaultValue,
       error: FlagEvaluationError.providerNotReady,
+      evaluationTelemetryOptedOut: _evaluationTelemetryOptedOut,
     );
   }
 }

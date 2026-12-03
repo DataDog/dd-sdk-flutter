@@ -3,9 +3,14 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:datadog_flags_flutter/datadog_flags_flutter.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk_experimental.dart'
@@ -101,4 +106,132 @@ void main() {
     expect(client.getBooleanValue('enabled', false), isFalse);
     verifyZeroInteractions(rum);
   });
+
+  for (final (optedOut, doLog) in [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
+    for (final type in ['boolean', 'string', 'integer', 'float', 'object']) {
+      test('RUM hook: $type optedOut=$optedOut doLog=$doLog', () async {
+        final sdk = _Sdk();
+        final rum = _Rum();
+        when(() => sdk.rum).thenReturn(rum);
+        final api = createIsolatedOpenFeatureAPI();
+        addTearDown(api.shutdown);
+        final requested = Completer<void>();
+        final responseReady = Completer<void>();
+        var assignmentRequests = 0;
+        final value = switch (type) {
+          'boolean' => true,
+          'string' => 'value',
+          'integer' => 2,
+          'float' => 2.5,
+          _ => <String, Object?>{'enabled': true},
+        };
+        await api.setEvaluationContextAndWait(
+          EvaluationContext(
+            targetingKey: 'subject',
+            attributes: {'dd_evaluation_telemetry_opt_out': optedOut},
+          ),
+        );
+        await api.setProviderAndWait(
+          DatadogProvider.fromConfiguration(
+            DatadogFlagsConfiguration(
+              datadogConfig: const DatadogFlagsConfig(
+                clientToken: 'local-test-token',
+                env: 'test',
+                site: DatadogFlagsSite.us1,
+              ),
+              enableEvaluationTelemetryOptOutParameter: true,
+              httpClient: MockClient((request) async {
+                if (request.url.path.contains('precompute') &&
+                    ++assignmentRequests == 2) {
+                  requested.complete();
+                  await responseReady.future;
+                }
+                return http.Response(
+                  request.url.path.contains('precompute')
+                      ? jsonEncode({
+                          'data': {
+                            'attributes': {
+                              'flags': {
+                                'flag': {
+                                  'allocationKey': 'allocation',
+                                  'variationKey': 'variant',
+                                  'variationType': type,
+                                  'variationValue': value,
+                                  'reason': 'TARGETING_MATCH',
+                                  'doLog': doLog,
+                                },
+                              },
+                            },
+                          },
+                        })
+                      : '{}',
+                  200,
+                );
+              }),
+            ),
+          ),
+        );
+        final client = api.getClient()..addHooks([DatadogRumHook(sdk: sdk)]);
+        FlagEvaluationDetails<Object> evaluate() => switch (type) {
+          'boolean' => client.getBooleanDetails('flag', false),
+          'string' => client.getStringDetails('flag', ''),
+          'integer' => client.getIntegerDetails('flag', 0),
+          'float' => client.getDoubleDetails('flag', 0),
+          _ => client.getStructureDetails('flag', <String, Object?>{}),
+        };
+        final details = evaluate();
+        expect(details.errorCode, isNull);
+        expect(details.value, value);
+        expect(
+          details.flagMetadata[DatadogProvider
+              .evaluationTelemetryOptOutMetadata],
+          optedOut ? true : null,
+        );
+        if (optedOut) {
+          verifyNever(() => rum.addFeatureFlagEvaluation(any(), any()));
+        } else {
+          verify(
+            () => rum.addFeatureFlagEvaluation('flag', 'variant'),
+          ).called(1);
+        }
+        final reconciliation = api.setEvaluationContextAndWait(
+          EvaluationContext(
+            targetingKey: 'next-subject',
+            attributes: {'dd_evaluation_telemetry_opt_out': !optedOut},
+          ),
+        );
+        await requested.future;
+        // A targeting-key change withholds assignments while the next subject
+        // loads. Either subject's opt-out suppresses telemetry in the meantime.
+        final pendingDetails = evaluate();
+        expect(pendingDetails.errorCode, ErrorCode.providerNotReady);
+        expect(
+          pendingDetails.flagMetadata[DatadogProvider
+              .evaluationTelemetryOptOutMetadata],
+          isTrue,
+        );
+        verifyNever(() => rum.addFeatureFlagEvaluation(any(), any()));
+        responseReady.complete();
+        await reconciliation;
+        final nextDetails = evaluate();
+        expect(
+          nextDetails.flagMetadata[DatadogProvider
+              .evaluationTelemetryOptOutMetadata],
+          optedOut ? null : true,
+        );
+        if (optedOut) {
+          verify(
+            () => rum.addFeatureFlagEvaluation('flag', 'variant'),
+          ).called(1);
+        } else {
+          verifyNever(() => rum.addFeatureFlagEvaluation(any(), any()));
+        }
+      });
+    }
+  }
 }

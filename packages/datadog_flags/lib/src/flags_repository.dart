@@ -35,6 +35,7 @@ class FlagsRepository {
   final DatadogFlagsStore? store;
   final DateTime Function() dateProvider;
   final Duration? initializationTimeout;
+  final bool enableEvaluationTelemetryOptOutParameter;
   final FlagsLogger _logger;
   final _CacheOperationQueue _cacheOperations;
   final String _scope;
@@ -50,6 +51,13 @@ class FlagsRepository {
       StreamController<DatadogFlagsClientStatus>.broadcast(sync: true);
   _CancelToken? _currentToken;
   bool _didStartInitialization = false;
+  bool _evaluationTelemetryOptedOut = false;
+  // Only the installed and requested subjects can be evaluated. Superseded
+  // requests are cancelled and cannot install their assignments.
+  final Map<String?, bool> _subjectTelemetryOptOut = {};
+
+  static const _telemetryControl =
+      FlagsEvaluationContext.evaluationTelemetryOptOutKey;
 
   FlagsRepository({
     required this.clientName,
@@ -57,6 +65,7 @@ class FlagsRepository {
     this.store,
     required this.dateProvider,
     this.initializationTimeout,
+    this.enableEvaluationTelemetryOptOutParameter = false,
     this.storeReadTimeout = defaultStoreReadTimeout,
     this.scheduleInitializationTimeout = _scheduleInitializationTimeout,
     FlagsLogger logger = const FlagsLogger(),
@@ -81,11 +90,17 @@ class FlagsRepository {
       store: configuration.store,
       dateProvider: configuration.dateProvider,
       initializationTimeout: configuration.initializationTimeout,
+      enableEvaluationTelemetryOptOutParameter:
+          configuration.enableEvaluationTelemetryOptOutParameter,
     );
   }
 
   FlagsEvaluationContext? get context =>
       _assignmentsWithheld ? null : _state?.data.context;
+
+  bool get evaluationTelemetryOptedOut =>
+      _evaluationTelemetryOptedOut ||
+      (_subjectTelemetryOptOut[_state?.data.context.targetingKey] ?? false);
 
   DatadogFlagsClientStatus get status => _status;
 
@@ -104,6 +119,18 @@ class FlagsRepository {
   bool get isRestoredFromStore => _state?.restoredFromStore ?? false;
 
   Future<void> initialize(FlagsEvaluationContext context) {
+    final control = context.attributes[_telemetryControl];
+    _evaluationTelemetryOptedOut =
+        enableEvaluationTelemetryOptOutParameter && control is bool && control;
+    if (enableEvaluationTelemetryOptOutParameter) {
+      _subjectTelemetryOptOut[context.targetingKey] =
+          _evaluationTelemetryOptedOut;
+      _subjectTelemetryOptOut.removeWhere(
+        (subject, _) =>
+            subject != context.targetingKey &&
+            subject != _state?.data.context.targetingKey,
+      );
+    }
     _currentToken?.cancel();
     final token = _CancelToken();
     _currentToken = token;
@@ -196,6 +223,9 @@ class FlagsRepository {
       _assignmentsWithheld = false;
       _requiresFreshAssignments = false;
       _state = _InstalledFlagsState(data: data, restoredFromStore: false);
+      _subjectTelemetryOptOut.removeWhere(
+        (subject, _) => subject != context.targetingKey,
+      );
       _setStatus(DatadogFlagsClientStatus.ready);
       final ignoredReason = assignments.flagSelectionIgnoredReason;
       if (ignoredReason != null) {
@@ -274,6 +304,8 @@ class FlagsRepository {
   Future<void> clearMemory() async {
     cancelPendingLoad();
     _state = null;
+    _evaluationTelemetryOptedOut = false;
+    _subjectTelemetryOptOut.clear();
     _assignmentsWithheld = false;
     _requiresFreshAssignments = false;
     _setStatus(DatadogFlagsClientStatus.notReady);

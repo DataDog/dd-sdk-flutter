@@ -55,6 +55,10 @@ class DefaultDatadogFlagsClient
   @override
   FlagsEvaluationContext? get evaluationContext => _repository.context;
 
+  /// Whether new evaluation telemetry is suppressed for this client.
+  bool get evaluationTelemetryOptedOut =>
+      _repository.evaluationTelemetryOptedOut;
+
   @override
   Future<void> initialize(FlagsEvaluationContext context) async {
     if (isShutdown) {
@@ -203,17 +207,20 @@ class DefaultDatadogFlagsClient
       );
     }
     final context = _repository.context;
+    final telemetryOptedOut = _repository.evaluationTelemetryOptedOut;
     if (context == null) {
       _evaluationAggregator.recordEvaluation(
         flagKey: key,
         assignment: null,
         evaluationContext: null,
         error: FlagEvaluationError.providerNotReady.code,
+        telemetryOptedOut: telemetryOptedOut,
       );
       return FlagDetails(
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.providerNotReady,
+        evaluationTelemetryOptedOut: telemetryOptedOut,
       );
     }
 
@@ -227,11 +234,13 @@ class DefaultDatadogFlagsClient
         assignment: null,
         evaluationContext: context,
         error: FlagEvaluationError.flagNotFound.code,
+        telemetryOptedOut: telemetryOptedOut,
       );
       return FlagDetails(
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.flagNotFound,
+        evaluationTelemetryOptedOut: telemetryOptedOut,
       );
     }
 
@@ -267,11 +276,13 @@ class DefaultDatadogFlagsClient
         assignment: assignment,
         evaluationContext: context,
         error: FlagEvaluationError.typeMismatch.code,
+        telemetryOptedOut: telemetryOptedOut,
       );
       return FlagDetails(
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.typeMismatch,
+        evaluationTelemetryOptedOut: telemetryOptedOut,
       );
     }
 
@@ -281,6 +292,7 @@ class DefaultDatadogFlagsClient
       assignment: assignment,
       evaluationContext: context,
       error: null,
+      telemetryOptedOut: telemetryOptedOut,
     );
 
     return FlagDetails(
@@ -288,6 +300,7 @@ class DefaultDatadogFlagsClient
       value: resolvedValue as T,
       variant: assignment.variationKey,
       reason: restoredFromStore ? 'CACHED' : assignment.reason,
+      evaluationTelemetryOptedOut: telemetryOptedOut,
       flagMetadata: {
         datadogAllocationKeyMetadata: assignment.allocationKey,
         datadogDoLogMetadata: assignment.doLog,

@@ -3,6 +3,7 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'package:datadog_flags/datadog_flags.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 
@@ -24,6 +25,11 @@ final class DatadogRumHook extends HookAdapter {
     HookHints hints,
   ) {
     if (details.errorCode != null || details.reason == 'ERROR') return;
+    if (details.flagMetadata[DatadogProvider
+            .evaluationTelemetryOptOutMetadata] ==
+        true) {
+      return;
+    }
     if (details.variant case final variant?) {
       _sdk.rum?.addFeatureFlagEvaluation(details.flagKey, variant);
     }

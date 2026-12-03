@@ -37,6 +37,11 @@ import 'flags_runtime.dart';
 /// Set [strictContextSwitchingAttribute] to `true` in the evaluation context's
 /// attributes to withhold assignments during attribute changes and failed loads.
 /// The provider removes this attribute from assignment requests and telemetry.
+///
+/// When evaluation telemetry opt-out is enabled, an opted-out subject stays
+/// opted out until assignments for the next subject are installed. Await
+/// [openfeature.OpenFeatureAPI.setEvaluationContextAndWait] before evaluating
+/// with a newly selected policy.
 final class DatadogProvider
     implements
         openfeature.FeatureProvider,
@@ -46,6 +51,11 @@ final class DatadogProvider
         openfeature.ProviderEventSource,
         openfeature.DomainScopedProvider,
         openfeature.ProviderHooks {
+  /// Internal metadata key that Datadog telemetry hooks read to suppress
+  /// automatic reporting for an opted-out subject.
+  static const evaluationTelemetryOptOutMetadata =
+      '__dd_evaluation_telemetry_opted_out';
+
   /// OpenFeature flag metadata key containing the Datadog allocation key.
   static const allocationKeyMetadata = datadogAllocationKeyMetadata;
 
@@ -398,7 +408,11 @@ final class DatadogProvider
         errorCode: errorCode,
         errorMessage: details.error!.message,
         reason: 'ERROR',
-        flagMetadata: details.flagMetadata,
+        flagMetadata: {
+          ...details.flagMetadata,
+          if (details.evaluationTelemetryOptedOut)
+            evaluationTelemetryOptOutMetadata: true,
+        },
       );
     }
 
@@ -406,7 +420,11 @@ final class DatadogProvider
       value: _immutableJsonValue(details.value) as Map<String, Object?>,
       reason: details.reason,
       variant: details.variant,
-      flagMetadata: details.flagMetadata,
+      flagMetadata: {
+        ...details.flagMetadata,
+        if (details.evaluationTelemetryOptedOut)
+          evaluationTelemetryOptOutMetadata: true,
+      },
     );
   }
 
@@ -823,6 +841,7 @@ final class DatadogProvider
       variant: details.variant,
       reason: details.reason,
       error: details.error,
+      evaluationTelemetryOptedOut: details.evaluationTelemetryOptedOut,
       flagMetadata: {
         ...details.flagMetadata,
         datadogInternalDoLogMetadata: true,
@@ -842,7 +861,11 @@ final class DatadogProvider
       errorMessage: details.error?.message,
       reason: errorCode == null ? details.reason : 'ERROR',
       variant: details.variant,
-      flagMetadata: details.flagMetadata,
+      flagMetadata: {
+        ...details.flagMetadata,
+        if (details.evaluationTelemetryOptedOut)
+          evaluationTelemetryOptOutMetadata: true,
+      },
     );
   }
 
@@ -855,7 +878,22 @@ final class DatadogProvider
       errorMessage:
           _fatalMessage ?? 'The Datadog provider has not loaded assignments.',
       reason: 'ERROR',
+      flagMetadata: {
+        if (_notReadyTelemetryOptedOut) evaluationTelemetryOptOutMetadata: true,
+      },
     );
+  }
+
+  // Withheld assignments keep their opt-out until the next subject installs.
+  bool get _notReadyTelemetryOptedOut {
+    if (!_configuration.enableEvaluationTelemetryOptOutParameter) return false;
+    if (_retainedRuntime?.client.evaluationTelemetryOptedOut ?? false) {
+      return true;
+    }
+    final control = _requestedContext
+        ?.datadogContext
+        .attributes[FlagsEvaluationContext.evaluationTelemetryOptOutKey];
+    return control is bool && control;
   }
 
   static Object? _immutableJsonValue(Object? value) {
