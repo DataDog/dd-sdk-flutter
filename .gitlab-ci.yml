@@ -210,21 +210,27 @@ build-flutter:
 
 # Golden images are stored in DataDog/dd-mobile-session-replay-snapshots
 golden-test-flutter:
-  extends: .tart-runner
+  extends: .infra-retry
   stage: build
   interruptible: true
   except: [schedules]
+  tags:
+    - macos:sequoia
+    - specific:true
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
       aud: dd-octo-sts
+  variables:
+    GOLDENS_TOKEN_FILE: /tmp/goldens-token-$CI_JOB_ID.txt
   before_script:
-    - dd-octo-sts --disable-tracing token --scope DataDog/dd-mobile-session-replay-snapshots --policy dd-sdk-flutter > /tmp/goldens-token.txt
+    - dd-octo-sts --disable-tracing token --scope DataDog/dd-mobile-session-replay-snapshots --policy dd-sdk-flutter > "$GOLDENS_TOKEN_FILE"
   script:
-    - !reference [.pre-tart, script]
-    - GH_TOKEN=$(cat /tmp/goldens-token.txt) melos run goldens:pull
+    - !reference [.pre, script]
+    - GH_TOKEN=$(cat "$GOLDENS_TOKEN_FILE") melos run goldens:pull
     - melos run golden_test:flutter
   after_script:
-    - dd-octo-sts --disable-tracing revoke --token "$(cat /tmp/goldens-token.txt)"
+    - dd-octo-sts --disable-tracing revoke --token "$(cat "$GOLDENS_TOKEN_FILE")"
+    - rm -f "$GOLDENS_TOKEN_FILE"
   artifacts:
     when: always
     expire_in: "30 days"
