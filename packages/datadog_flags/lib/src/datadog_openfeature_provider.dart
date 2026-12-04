@@ -18,6 +18,7 @@ import 'evaluation_context.dart';
 import 'evaluation_details.dart';
 import 'exposure_hook.dart';
 import 'exposure_logger.dart';
+import 'flag_telemetry_processor.dart';
 import 'flag_selection.dart';
 import 'flags_client.dart';
 import 'flags_configuration.dart';
@@ -69,7 +70,7 @@ final class DatadogProvider
       FlagsLogger.printLevel = level;
 
   final Set<Future<void>> _retiring = {};
-  final List<_ExposureFrame> _exposureFrames = [];
+  final List<_TelemetryFrame> _telemetryFrames = [];
   openfeature.EvaluationContext? _requestedContext;
 
   /// Datadog runtime configuration used by each context revision.
@@ -136,15 +137,20 @@ final class DatadogProvider
   @override
   Stream<openfeature.ProviderEvent> get events => _events.stream;
 
-  /// Records exposures in `finallyAfter` when evaluation and all `before` and
-  /// `after` hooks succeeded. An exposure stands when a later `finallyAfter`
-  /// hook fails.
+  /// Processes the final effective evaluation in `finallyAfter` after all
+  /// `before` and `after` hooks. Evaluation telemetry records final errors;
+  /// exposures require a successful final result and an explicit cache miss.
   ///
-  /// Exposures need these hooks to run. Direct `resolve...Value` calls, and
-  /// wrappers that skip these hooks, leave the exposure unrecorded.
+  /// Telemetry needs these hooks to run. Direct `resolve...Value` calls, and
+  /// wrappers that skip these hooks, leave provider telemetry unrecorded.
   @override
   late final List<openfeature.Hook> hooks = List.unmodifiable([
-    _ExposureAdmissionHook(_exposureFrames, trackEvaluations: trackEvaluations),
+    _TelemetryHook(
+      _telemetryFrames,
+      currentShutdownGeneration: () => _shutdownGeneration,
+      trackEvaluations: trackEvaluations,
+      trackExposures: trackExposures,
+    ),
   ]);
 
   /// Whether hooks that report evaluations, such as `DatadogRumHook`, should
@@ -336,10 +342,13 @@ final class DatadogProvider
     return _resolution(
       _admit(
         flagKey,
-        client.resolveDeferringExposure(
+        client,
+        client.resolveDeferringTelemetry(
           key: flagKey,
           defaultValue: defaultValue,
           requestedType: FlagVariationType.boolean,
+          onEvaluationContext: (context) =>
+              _captureTelemetryContext(flagKey, context),
         ),
       ),
       defaultValue,
@@ -359,10 +368,13 @@ final class DatadogProvider
     return _resolution(
       _admit(
         flagKey,
-        client.resolveDeferringExposure(
+        client,
+        client.resolveDeferringTelemetry(
           key: flagKey,
           defaultValue: defaultValue,
           requestedType: FlagVariationType.string,
+          onEvaluationContext: (context) =>
+              _captureTelemetryContext(flagKey, context),
         ),
       ),
       defaultValue,
@@ -382,10 +394,13 @@ final class DatadogProvider
     return _resolution(
       _admit(
         flagKey,
-        client.resolveDeferringExposure(
+        client,
+        client.resolveDeferringTelemetry(
           key: flagKey,
           defaultValue: defaultValue,
           requestedType: FlagVariationType.integer,
+          onEvaluationContext: (context) =>
+              _captureTelemetryContext(flagKey, context),
         ),
       ),
       defaultValue,
@@ -405,10 +420,13 @@ final class DatadogProvider
     return _resolution(
       _admit(
         flagKey,
-        client.resolveDeferringExposure(
+        client,
+        client.resolveDeferringTelemetry(
           key: flagKey,
           defaultValue: defaultValue,
           requestedType: FlagVariationType.float,
+          onEvaluationContext: (context) =>
+              _captureTelemetryContext(flagKey, context),
         ),
       ),
       defaultValue,
@@ -428,11 +446,14 @@ final class DatadogProvider
 
     final details = _admit(
       flagKey,
-      client.resolveDeferringExposure(
+      client,
+      client.resolveDeferringTelemetry(
         key: flagKey,
         defaultValue: defaultValue,
         requestedType: FlagVariationType.object,
         valueGuard: (value) => value is Map<String, Object?>,
+        onEvaluationContext: (context) =>
+            _captureTelemetryContext(flagKey, context),
       ),
     );
     final errorCode = details.error?.openFeatureCode;
@@ -515,7 +536,6 @@ final class DatadogProvider
       );
       final client = resources.createClient(
         _resolvedClientName ?? DatadogFlags.defaultClientName,
-        trackEvaluations: trackEvaluations,
       );
       final lifecycle = client as DatadogFlagsClientLifecycle;
       final candidate = _ProviderRuntime(client);
@@ -852,16 +872,12 @@ final class DatadogProvider
 
   FlagDetails<T> _admit<T>(
     String flagKey,
-    ({FlagDetails<T> details, PendingExposure? exposure}) resolution,
+    DefaultDatadogFlagsClient client,
+    FlagDetails<T> details,
   ) {
-    final exposure = trackExposures ? resolution.exposure : null;
-    final details = resolution.details;
-    if (exposure != null) {
-      // Without a frame from the provider hook, nothing records the exposure.
-      if (_exposureFrames.lastOrNull case final frame?
-          when frame.flagKey == flagKey) {
-        frame.exposure = exposure;
-      }
+    if (_telemetryFrames.lastOrNull case final frame?
+        when frame.flagKey == flagKey) {
+      frame.processor = client.telemetryProcessor;
     }
     return FlagDetails(
       key: details.key,
@@ -875,12 +891,18 @@ final class DatadogProvider
           trackEvaluations: trackEvaluations,
           trackExposures: trackExposures,
         ),
-        if (exposure != null) ...{
-          datadogInternalDoLogMetadata: true,
-          splitSerialIdMetadata: ?exposure.assignment.serialId,
-        },
       },
     );
+  }
+
+  void _captureTelemetryContext(
+    String flagKey,
+    FlagsEvaluationContext? evaluationContext,
+  ) {
+    if (_telemetryFrames.lastOrNull case final frame?
+        when frame.flagKey == flagKey) {
+      frame.evaluationContext = evaluationContext;
+    }
   }
 
   static openfeature.ResolutionDetails<T> _resolution<T extends Object>(
@@ -945,17 +967,13 @@ final class _ProviderResources {
     : exposureLogger = ExposureLogger(flagsRuntime),
       evaluationAggregator = EvaluationAggregator(flagsRuntime);
 
-  DefaultDatadogFlagsClient createClient(
-    String name, {
-    required bool trackEvaluations,
-  }) {
+  DefaultDatadogFlagsClient createClient(String name) {
     return DefaultDatadogFlagsClient(
       name: name,
       repository: FlagsRepository.forRuntime(flagsRuntime, clientName: name),
       exposureLogger: exposureLogger,
       evaluationAggregator: evaluationAggregator,
       ownsTelemetry: false,
-      trackEvaluations: trackEvaluations,
     );
   }
 
@@ -990,11 +1008,14 @@ final class _ProviderRuntime {
   }
 }
 
-final class _ExposureFrame {
+final class _TelemetryFrame {
   final String flagKey;
-  PendingExposure? exposure;
+  final int shutdownGeneration;
+  FlagTelemetryProcessor? processor;
+  FlagsEvaluationContext? evaluationContext;
+  Map<String, Object>? providerMetadata;
 
-  _ExposureFrame(this.flagKey);
+  _TelemetryFrame(this.flagKey, this.shutdownGeneration);
 }
 
 // OpenFeature passes the same details instance to every finally hook of one
@@ -1003,20 +1024,43 @@ final Expando<bool> _untrackedEvaluations = Expando(
   'datadog untracked evaluations',
 );
 
-final class _ExposureAdmissionHook extends openfeature.HookAdapter {
-  static const _frameKey = 'datadog.exposureFrame';
+final class _TelemetryHook extends openfeature.HookAdapter {
+  static const _frameKey = 'datadog.telemetryFrame';
 
-  final List<_ExposureFrame> _frames;
+  final List<_TelemetryFrame> _frames;
+  final int Function() _currentShutdownGeneration;
   final bool _trackEvaluations;
+  final bool _trackExposures;
 
-  _ExposureAdmissionHook(this._frames, {required bool trackEvaluations})
-    : _trackEvaluations = trackEvaluations;
+  _TelemetryHook(
+    this._frames, {
+    required int Function() currentShutdownGeneration,
+    required bool trackEvaluations,
+    required bool trackExposures,
+  }) : _currentShutdownGeneration = currentShutdownGeneration,
+       _trackEvaluations = trackEvaluations,
+       _trackExposures = trackExposures;
 
   @override
   void before(openfeature.HookContext context, openfeature.HookHints hints) {
-    final frame = _ExposureFrame(context.flagKey);
+    final frame = _TelemetryFrame(
+      context.flagKey,
+      _currentShutdownGeneration(),
+    );
     _frames.add(frame);
     context.hookData[_frameKey] = frame;
+  }
+
+  @override
+  void after(
+    openfeature.HookContext context,
+    openfeature.FlagEvaluationDetails<Object> details,
+    openfeature.HookHints hints,
+  ) {
+    final frame = context.hookData[_frameKey];
+    if (frame is _TelemetryFrame) {
+      frame.providerMetadata = Map.unmodifiable(details.flagMetadata);
+    }
   }
 
   @override
@@ -1028,17 +1072,39 @@ final class _ExposureAdmissionHook extends openfeature.HookAdapter {
     markDatadogEvaluation(details);
     if (!_trackEvaluations) _untrackedEvaluations[details] = true;
     final frame = context.hookData.remove(_frameKey);
-    if (frame is! _ExposureFrame) return;
+    if (frame is! _TelemetryFrame) return;
     _frames.remove(frame);
-    final exposure = frame.exposure;
-    if (exposure == null || details.errorCode != null) return;
-    // record() returns before any code that can throw, so a throw means a
-    // new exposure.
-    var isCacheHit = false;
-    try {
-      isCacheHit = exposure.record();
-    } finally {
-      recordExposureDecision(details, isCacheHit: isCacheHit);
+    if (frame.shutdownGeneration != _currentShutdownGeneration()) {
+      _untrackedEvaluations[details] = true;
+      return;
+    }
+    final processor = frame.processor;
+    if (processor == null) return;
+    final metadata = <String, Object>{
+      ...?frame.providerMetadata,
+      ...details.flagMetadata,
+      if (!_trackEvaluations)
+        datadogTelemetryPolicyEvaluationsMetadata:
+            TelemetryDetailLevel.none.wireName,
+      if (!_trackExposures)
+        datadogTelemetryPolicyExposuresMetadata:
+            TelemetryDetailLevel.none.wireName,
+    };
+    final normalized = normalizeOpenFeatureEvaluationDetails(
+      openfeature.FlagEvaluationDetails<Object>(
+        flagKey: details.flagKey,
+        value: details.value,
+        variant: details.variant,
+        reason: details.reason,
+        errorCode: details.errorCode,
+        errorMessage: details.errorMessage,
+        flagMetadata: metadata,
+      ),
+      requestedValueType: context.flagValueType,
+    );
+    final decision = processor.process(normalized, frame.evaluationContext);
+    if (decision.isExposure) {
+      recordExposureDecision(details, isCacheHit: decision.isCacheHit);
     }
   }
 }
@@ -1078,5 +1144,5 @@ Object? _jsonAttribute(Object? value) => switch (value) {
 /// Test access to the exposure frames of a [DatadogProvider].
 @visibleForTesting
 extension DatadogProviderTesting on DatadogProvider {
-  int get openExposureFrames => _exposureFrames.length;
+  int get openExposureFrames => _telemetryFrames.length;
 }
