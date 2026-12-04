@@ -1,0 +1,27 @@
+name: wonders
+description: Datadog Flutter SDK benchmark runner, built on the Wonderous app by gskinner (MIT).
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+  flutter: ^3.44.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  datadog_flutter_plugin:
+    path: ../../packages/datadog_flutter_plugin/datadog_flutter_plugin
+  datadog_session_replay:
+    path: ../../packages/datadog_session_replay
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  # Session Replay for Flutter only supports Swift Package Manager on iOS.
+  config:
+    enable-swift-package-manager: true
+
+  uses-material-design: true
