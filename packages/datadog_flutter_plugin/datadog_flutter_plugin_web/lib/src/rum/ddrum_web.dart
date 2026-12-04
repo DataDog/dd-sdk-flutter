@@ -20,6 +20,7 @@ class DdRumWeb extends DdRumPlatform {
   final Uuid _uuid = Uuid();
   RumWebPluginImpl? _webPlugin;
   final Map<String, _ResourceStartInfo> _startedResources = {};
+  String? _viewLoadingTimeViewId;
 
   @override
   // Can return this directly, don't need to use a cached version
@@ -232,7 +233,15 @@ class DdRumWeb extends DdRumPlatform {
 
   @override
   Future<void> addViewLoadingTime(bool overwrite) async {
-    // NOOP - Not supported by the Browser SDK
+    final rum = DD_RUM;
+    final viewId = rum?.getInternalContext()?.view?.id;
+    if (viewId == null || (!overwrite && viewId == _viewLoadingTimeViewId)) {
+      return;
+    }
+
+    // The Browser SDK always overwrites, so enforce Flutter's per-view behavior.
+    rum!.setViewLoadingTime();
+    _viewLoadingTimeViewId = viewId;
   }
 
   @override
@@ -674,6 +683,11 @@ extension type _RumInternalContext._(JSObject _) implements JSObject {
   external String? application_id;
   // ignore: non_constant_identifier_names
   external String? session_id;
+  external _RumViewContext? view;
+}
+
+extension type _RumViewContext._(JSObject _) implements JSObject {
+  external String id;
 }
 
 extension type _OperationOptions._(JSObject _) implements JSObject {
@@ -725,6 +739,7 @@ extension type _DdRum._(JSObject _) implements JSObject {
   external void setViewContextProperty(String property, JSAny? context);
   external void removeViewContextProperty(String property);
   external void addTiming(String name);
+  external void setViewLoadingTime();
   external void addError(JSObject error, JSAny? context);
   external void addAction(String action, JSAny? context);
   external void addFeatureFlagEvaluation(String name, JSAny? value);
