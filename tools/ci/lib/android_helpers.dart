@@ -133,8 +133,10 @@ Future<String?> _bootId(String id, DateTime deadline) async {
 
 /// The guest's address for the CI egress proxy in HTTPS_PROXY. The emulator
 /// maps 10.0.2.2 to the host's loopback interface.
-({String host, int port})? _guestEgressProxy() {
-  final httpsProxy = Platform.environment['HTTPS_PROXY'];
+({String host, int port})? _guestEgressProxy([
+  Map<String, String>? environment,
+]) {
+  final httpsProxy = (environment ?? Platform.environment)['HTTPS_PROXY'];
   if (httpsProxy == null || httpsProxy.isEmpty) return null;
 
   final uri = Uri.tryParse(
@@ -147,6 +149,15 @@ Future<String?> _bootId(String id, DateTime deadline) async {
   final isLoopback = ['localhost', '127.0.0.1', '::1'].contains(uri.host);
   return (host: isLoopback ? '10.0.2.2' : uri.host, port: uri.port);
 }
+
+/// The `--dart-define` that integration test apps read to send Dart
+/// `HttpClient` traffic through the CI egress proxy, since Dart ignores the
+/// guest's global proxy. `null` when HTTPS_PROXY is not set.
+String? androidEgressProxyDartDefine([Map<String, String>? environment]) =>
+    switch (_guestEgressProxy(environment)) {
+      (:final host, :final port) => 'DD_CI_HTTP_PROXY=$host:$port',
+      null => null,
+    };
 
 /// Sets the guest's global HTTP proxy to the CI egress proxy, so Chromium,
 /// WebView and Google Play services connect through it by hostname instead of

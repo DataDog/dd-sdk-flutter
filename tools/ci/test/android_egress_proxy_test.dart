@@ -5,10 +5,40 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:ci_helpers/android_helpers.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 void main() {
+  group('androidEgressProxyDartDefine', () {
+    final cases = <String, (Map<String, String>, String?)>{
+      'maps a loopback proxy URL to the host alias': (
+        {'HTTPS_PROXY': 'http://127.0.0.1:15002'},
+        'DD_CI_HTTP_PROXY=10.0.2.2:15002',
+      ),
+      'maps a loopback proxy without a scheme to the host alias': (
+        {'HTTPS_PROXY': 'localhost:3128'},
+        'DD_CI_HTTP_PROXY=10.0.2.2:3128',
+      ),
+      'keeps a non-loopback proxy host': (
+        {'HTTPS_PROXY': 'http://proxy.example:8080'},
+        'DD_CI_HTTP_PROXY=proxy.example:8080',
+      ),
+      'is null without HTTPS_PROXY': ({}, null),
+      'is null with an empty HTTPS_PROXY': ({'HTTPS_PROXY': ''}, null),
+      'is null with a proxy without a port': (
+        {'HTTPS_PROXY': 'http://proxy.example'},
+        null,
+      ),
+    };
+    for (final MapEntry(key: name, value: (environment, expected))
+        in cases.entries) {
+      test(name, () {
+        expect(androidEgressProxyDartDefine(environment), expected);
+      });
+    }
+  });
+
   test(
     'sets the CI egress proxy as the global proxy and reboots the emulator',
     () async {
