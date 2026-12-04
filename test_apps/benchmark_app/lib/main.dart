@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:wonders/benchmark/benchmark.dart';
+import 'package:wonders/benchmark/datadog_setup.dart';
 import 'package:wonders/common_libs.dart';
 import 'package:wonders/l10n/app_localizations.dart';
 import 'package:wonders/logic/artifact_api_logic.dart';
@@ -25,11 +27,18 @@ void main() async {
   // Start app
   registerSingletons();
 
-  runApp(WondersApp());
-  await appLogic.bootstrap();
+  // Datadog benchmark: selects the run from the launch arguments and sets up
+  // the Datadog SDK. Without launch arguments it runs Wonderous unchanged (no
+  // SDK).
+  await Benchmark.run(
+    app: (launch) => BenchmarkAppRoot(launch: launch, child: WondersApp()),
+    bootstrap: () async {
+      await appLogic.bootstrap();
 
-  // Remove splash screen when bootstrap is complete
-  FlutterNativeSplash.remove();
+      // Remove splash screen when bootstrap is complete
+      FlutterNativeSplash.remove();
+    },
+  );
 }
 
 /// Creates an app using the [MaterialApp.router] constructor and the global `appRouter`, an instance of [GoRouter].

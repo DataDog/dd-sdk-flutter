@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:wonders/benchmark/datadog_setup.dart';
 import 'package:wonders/common_libs.dart';
 import 'package:wonders/ui/common/modals//fullscreen_video_viewer.dart';
 import 'package:wonders/ui/common/modals/fullscreen_maps_viewer.dart';
@@ -67,6 +68,9 @@ final appRouter = GoRouter(
   errorPageBuilder: (context, state) => MaterialPage(child: PageNotFound(state.uri.toString())),
   routes: [
     ShellRoute(
+      // Datadog benchmark: track screens as RUM views (Session Replay records
+      // inside RUM views). All screens live in this shell's navigator.
+      observers: benchmarkNavigatorObservers(),
       builder: (context, router, navigator) {
         return WondersAppScaffold(child: navigator);
       },
@@ -149,13 +153,15 @@ class AppRoute extends GoRoute {
            if (useFade || $styles.disableAnimations) {
              return CustomTransitionPage(
                key: state.pageKey,
+               // Datadog benchmark: names the RUM view after the route pattern.
+               name: state.fullPath,
                child: pageContent,
                transitionsBuilder: (context, animation, secondaryAnimation, child) {
                  return FadeTransition(opacity: animation, child: child);
                },
              );
            }
-           return CupertinoPage(child: pageContent);
+           return CupertinoPage(name: state.fullPath, child: pageContent);
          },
        );
   final bool useFade;
