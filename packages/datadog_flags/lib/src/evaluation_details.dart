@@ -205,7 +205,7 @@ DatadogFlagEvaluationDetails<T> _normalize<T>({
   return DatadogFlagEvaluationDetails(
     flagKey: flagKey,
     value: value,
-    valueType: _readValueType(metadata, value),
+    valueType: _readValueType<T>(metadata, value),
     variant: variant,
     reason: resolvedReason,
     errorCode: errorCode,
@@ -274,7 +274,7 @@ int? _readTimestamp(Object? value) {
   return timestamp != null && timestamp >= 0 ? timestamp : null;
 }
 
-DatadogFlagValueType _readValueType(
+DatadogFlagValueType _readValueType<T>(
   Map<String, Object> metadata,
   Object? value,
 ) {
@@ -283,16 +283,28 @@ DatadogFlagValueType _readValueType(
     'boolean' => DatadogFlagValueType.boolean,
     'string' => DatadogFlagValueType.string,
     'integer' => DatadogFlagValueType.integer,
-    'float' || 'number' => DatadogFlagValueType.double,
+    'float' => DatadogFlagValueType.double,
+    'number' => _readNumberValueType<T>(value),
     'object' => DatadogFlagValueType.object,
-    _ => switch (value) {
-      bool() => DatadogFlagValueType.boolean,
-      String() => DatadogFlagValueType.string,
-      int() => DatadogFlagValueType.integer,
-      double() => DatadogFlagValueType.double,
-      _ => DatadogFlagValueType.object,
-    },
+    _ => _readRuntimeValueType<T>(value),
   };
+}
+
+DatadogFlagValueType _readRuntimeValueType<T>(Object? value) {
+  if (value is num) return _readNumberValueType<T>(value);
+  return switch (value) {
+    bool() => DatadogFlagValueType.boolean,
+    String() => DatadogFlagValueType.string,
+    _ => DatadogFlagValueType.object,
+  };
+}
+
+DatadogFlagValueType _readNumberValueType<T>(Object? value) {
+  if (T == int) return DatadogFlagValueType.integer;
+  if (T == double) return DatadogFlagValueType.double;
+  return value is int
+      ? DatadogFlagValueType.integer
+      : DatadogFlagValueType.double;
 }
 
 RoutedFeatureMaps? _readFeatures(Map<String, Object> metadata) {

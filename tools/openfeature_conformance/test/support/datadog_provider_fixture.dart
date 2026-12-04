@@ -32,6 +32,10 @@ final class DatadogProviderFixture implements ClientProviderFixture {
       initializationTimeout: const Duration(seconds: 1),
       trackExposures: false,
       trackEvaluations: false,
+      // Resolution metadata now includes the evaluation timestamp. Keep the
+      // contract fixture's clock stable so C11/C12 can compare repeated
+      // provider-not-ready details without treating time as lifecycle state.
+      dateProvider: _contractDate,
     ),
   );
   late final _counted = _CountingProvider(datadog);
@@ -100,6 +104,8 @@ final class DatadogProviderFixture implements ClientProviderFixture {
     _transport.close();
   }
 }
+
+DateTime _contractDate() => DateTime.utc(2026);
 
 final class _HeldResponse implements HeldProviderResponse {
   final _started = Completer<void>();
