@@ -1,17 +1,12 @@
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:wonders/common_libs.dart';
-import 'package:wonders/logic/common/platform_info.dart';
 
-/// Loads bitmap assets into memory that may be required later
+/// Loads bitmap assets into memory that may be required later.
+///
+/// Datadog benchmark: upstream preloads the Google Maps marker here. The
+/// benchmark replaces Google Maps with [StaticMapPlaceholder], so there is
+/// nothing left to preload.
 class AppBitmaps {
-  static late final BitmapDescriptor mapMarker;
-
-  static Future<void> init() async {
-    mapMarker = await BitmapDescriptor.asset(
-      ImageConfiguration(devicePixelRatio: PlatformInfo.pixelRatio),
-      '${ImagePaths.common}/location-pin.png',
-    );
-  }
+  static Future<void> init() async {}
 }
 
 /// Consolidates raster image paths used across the app

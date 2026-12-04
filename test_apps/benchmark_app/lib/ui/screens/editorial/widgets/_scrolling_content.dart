@@ -220,35 +220,16 @@ class _YouTubeThumbnail extends StatelessWidget {
   }
 }
 
-class _MapsThumbnail extends StatefulWidget {
+/// Datadog benchmark: upstream embeds a Google Maps platform view here. It is
+/// replaced with [StaticMapPlaceholder] so runs don't depend on an API key or
+/// network map tiles.
+class _MapsThumbnail extends StatelessWidget {
   const _MapsThumbnail(this.data);
   final WonderData data;
 
   @override
-  State<_MapsThumbnail> createState() => _MapsThumbnailState();
-}
-
-class _MapsThumbnailState extends State<_MapsThumbnail> {
-  late final Future<void> _mapFuture;
-
-  @override
-  void initState() {
-    _mapFuture = _loadGoogleMap();
-    super.initState();
-  }
-
-  Future<void> _loadGoogleMap() async {
-    try {
-      await googleMap.loadLibrary();
-    } catch (e) {
-      debugPrint('Error loading Google Map: $e');
-      rethrow;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    void handlePressed() => context.go(ScreenPaths.maps(widget.data.type));
+    void handlePressed() => context.go(ScreenPaths.maps(data.type));
     if (PlatformInfo.isDesktop) return SizedBox.shrink();
     return AspectRatio(
       aspectRatio: 1.65,
@@ -261,45 +242,7 @@ class _MapsThumbnailState extends State<_MapsThumbnail> {
                 child: AppBtn.basic(
                   semanticLabel: $strings.scrollingContentSemanticOpen,
                   onPressed: handlePressed,
-
-                  /// To prevent the map widget from absorbing the onPressed action, use a Stack + IgnorePointer + a transparent Container
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: ColoredBox(color: Colors.transparent)),
-                      IgnorePointer(
-                        child: FutureBuilder<void>(
-                          future: _mapFuture,
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState == ConnectionState.done) {
-                              if (snapshot.hasError) {
-                                return Text(
-                                  'Google Map Load Error: ${snapshot.error}',
-                                  style: $styles.text.bodySmallBold.copyWith(
-                                    color: $styles.colors.accent3,
-                                  ),
-                                );
-                              }
-                              final startPos = googleMap.CameraPosition(
-                                target: googleMap.LatLng(widget.data.lat, widget.data.lng),
-                                zoom: 3,
-                              );
-                              return googleMap.GoogleMap(
-                                zoomControlsEnabled: false,
-                                mapId: 'DEMO_MAP_ID',
-                                mapType: googleMap.MapType.normal,
-                                markers: {getMapsMarker(startPos.target)},
-                                markerType: googleMap.GoogleMapMarkerType.advancedMarker,
-                                mapToolbarEnabled: false,
-                                initialCameraPosition: startPos,
-                                myLocationButtonEnabled: false,
-                              );
-                            }
-                            return const CircularProgressIndicator();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: StaticMapPlaceholder(lat: data.lat, lng: data.lng, compact: true),
                 ),
               ),
             ),
@@ -308,7 +251,7 @@ class _MapsThumbnailState extends State<_MapsThumbnail> {
               sortKey: OrdinalSortKey(0),
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: $styles.insets.md),
-                child: Text(widget.data.mapCaption, style: $styles.text.caption),
+                child: Text(data.mapCaption, style: $styles.text.caption),
               ),
             ),
           ],
