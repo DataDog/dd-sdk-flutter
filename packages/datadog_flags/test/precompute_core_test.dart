@@ -50,7 +50,7 @@ void main() {
         expect(
           request.url,
           Uri.parse(
-            'https://preview.ff-cdn.datadoghq.com/precompute-assignments',
+            'https://compute.ff-cdn.datadoghq.com/precompute-assignments',
           ),
         );
         expect(request.headers['Content-Type'], 'application/vnd.api+json');
@@ -215,31 +215,31 @@ void main() {
     test('maps all supported sites', () {
       expect(
         _contextFor(DatadogFlagsSite.us1).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.datadoghq.com'),
+        Uri.parse('https://compute.ff-cdn.datadoghq.com'),
       );
       expect(
         _contextFor(DatadogFlagsSite.us1Staging).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.datad0g.com'),
+        Uri.parse('https://compute.ff-cdn.datad0g.com'),
       );
       expect(
         _contextFor(DatadogFlagsSite.us3).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.us3.datadoghq.com'),
+        Uri.parse('https://compute.ff-cdn.us3.datadoghq.com'),
       );
       expect(
         _contextFor(DatadogFlagsSite.us5).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.us5.datadoghq.com'),
+        Uri.parse('https://compute.ff-cdn.us5.datadoghq.com'),
       );
       expect(
         _contextFor(DatadogFlagsSite.eu1).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.datadoghq.eu'),
+        Uri.parse('https://compute.ff-cdn.datadoghq.eu'),
       );
       expect(
         _contextFor(DatadogFlagsSite.ap1).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.ap1.datadoghq.com'),
+        Uri.parse('https://compute.ff-cdn.ap1.datadoghq.com'),
       );
       expect(
         _contextFor(DatadogFlagsSite.ap2).flagsEndpoint(),
-        Uri.parse('https://preview.ff-cdn.ap2.datadoghq.com'),
+        Uri.parse('https://compute.ff-cdn.ap2.datadoghq.com'),
       );
     });
 
