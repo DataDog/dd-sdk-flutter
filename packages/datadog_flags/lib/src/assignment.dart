@@ -54,6 +54,7 @@ final class PrecomputedAssignments {
   final DateTime? createdAt;
   final String? environment;
   final FlagKeyObfuscation? obfuscation;
+  final bool observeFullEvaluationData;
 
   /// Reason from `DD-Flag-Selection-Ignored`, or null when not reported.
   final String? flagSelectionIgnoredReason;
@@ -63,6 +64,7 @@ final class PrecomputedAssignments {
     this.createdAt,
     this.environment,
     this.obfuscation,
+    this.observeFullEvaluationData = false,
     this.flagSelectionIgnoredReason,
   });
 }

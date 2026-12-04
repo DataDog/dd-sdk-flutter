@@ -15,6 +15,7 @@ import 'datadog_flags.dart';
 import 'default_flags_client.dart';
 import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
+import 'evaluation_details.dart';
 import 'exposure_hook.dart';
 import 'exposure_logger.dart';
 import 'flag_selection.dart';
@@ -853,15 +854,14 @@ final class DatadogProvider
     String flagKey,
     ({FlagDetails<T> details, PendingExposure? exposure}) resolution,
   ) {
-    // Without an exposure, the provider hook records nothing: no intake
-    // event, no cache entry, and no exposure verdict for ExposureHook.
     final exposure = trackExposures ? resolution.exposure : null;
     final details = resolution.details;
-    if (exposure == null) return details;
-    // Without a frame from the provider hook, nothing records the exposure.
-    if (_exposureFrames.lastOrNull case final frame?
-        when frame.flagKey == flagKey) {
-      frame.exposure = exposure;
+    if (exposure != null) {
+      // Without a frame from the provider hook, nothing records the exposure.
+      if (_exposureFrames.lastOrNull case final frame?
+          when frame.flagKey == flagKey) {
+        frame.exposure = exposure;
+      }
     }
     return FlagDetails(
       key: details.key,
@@ -871,8 +871,14 @@ final class DatadogProvider
       error: details.error,
       flagMetadata: {
         ...details.flagMetadata,
-        datadogInternalDoLogMetadata: true,
-        splitSerialIdMetadata: ?exposure.assignment.serialId,
+        ...telemetryPolicyMetadata(
+          trackEvaluations: trackEvaluations,
+          trackExposures: trackExposures,
+        ),
+        if (exposure != null) ...{
+          datadogInternalDoLogMetadata: true,
+          splitSerialIdMetadata: ?exposure.assignment.serialId,
+        },
       },
     );
   }
@@ -901,6 +907,16 @@ final class DatadogProvider
       errorMessage:
           _fatalMessage ?? 'The Datadog provider has not loaded assignments.',
       reason: 'ERROR',
+      flagMetadata: {
+        datadogEvaluationTimestampMetadata: evaluationTimestamp(
+          _configuration.dateProvider,
+        ),
+        datadogObserveFullEvaluationDataMetadata: false,
+        ...telemetryPolicyMetadata(
+          trackEvaluations: trackEvaluations,
+          trackExposures: trackExposures,
+        ),
+      },
     );
   }
 
