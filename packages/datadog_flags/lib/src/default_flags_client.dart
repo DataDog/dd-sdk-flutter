@@ -8,6 +8,7 @@ import 'dart:async';
 import 'assignment.dart';
 import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
+import 'evaluation_details.dart';
 import 'exposure_logger.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
@@ -208,6 +209,7 @@ class DefaultDatadogFlagsClient
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.providerNotReady,
+        flagMetadata: _evaluationMetadata(observeFullEvaluationData: false),
       );
     }
     final context = _repository.context;
@@ -222,6 +224,7 @@ class DefaultDatadogFlagsClient
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.providerNotReady,
+        flagMetadata: _evaluationMetadata(observeFullEvaluationData: false),
       );
     }
 
@@ -229,6 +232,9 @@ class DefaultDatadogFlagsClient
     // Capture before telemetry invokes application-provided callbacks, which
     // may synchronously clear the repository.
     final restoredFromStore = _repository.isRestoredFromStore;
+    final evaluationMetadata = _evaluationMetadata(
+      observeFullEvaluationData: _repository.observeFullEvaluationData,
+    );
     if (assignment == null) {
       _recordEvaluation(
         flagKey: key,
@@ -240,6 +246,7 @@ class DefaultDatadogFlagsClient
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.flagNotFound,
+        flagMetadata: evaluationMetadata,
       );
     }
 
@@ -280,6 +287,7 @@ class DefaultDatadogFlagsClient
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.typeMismatch,
+        flagMetadata: evaluationMetadata,
       );
     }
 
@@ -297,6 +305,7 @@ class DefaultDatadogFlagsClient
       variant: assignment.variationKey,
       reason: restoredFromStore ? 'CACHED' : assignment.reason,
       flagMetadata: {
+        ...evaluationMetadata,
         datadogAllocationKeyMetadata: assignment.allocationKey,
         datadogDoLogMetadata: assignment.doLog,
         datadogVariationTypeMetadata: assignment.variationType.wireName,
@@ -307,6 +316,15 @@ class DefaultDatadogFlagsClient
       },
     );
   }
+
+  Map<String, Object> _evaluationMetadata({
+    required bool observeFullEvaluationData,
+  }) => {
+    datadogEvaluationTimestampMetadata: evaluationTimestamp(
+      _repository.dateProvider,
+    ),
+    datadogObserveFullEvaluationDataMetadata: observeFullEvaluationData,
+  };
 
   void _recordEvaluation({
     required String flagKey,

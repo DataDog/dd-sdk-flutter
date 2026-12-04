@@ -103,6 +103,9 @@ class FlagsRepository {
 
   bool get isRestoredFromStore => _state?.restoredFromStore ?? false;
 
+  bool get observeFullEvaluationData =>
+      _state?.data.observeFullEvaluationData ?? false;
+
   Future<void> initialize(FlagsEvaluationContext context) {
     _currentToken?.cancel();
     final token = _CancelToken();
@@ -170,6 +173,7 @@ class FlagsRepository {
           obfuscation: matchingCached.obfuscation,
           scope: matchingCached.scope,
           flagSelection: matchingCached.flagSelection,
+          observeFullEvaluationData: matchingCached.observeFullEvaluationData,
         ),
         restoredFromStore: true,
       );
@@ -191,6 +195,7 @@ class FlagsRepository {
         obfuscation: assignments.obfuscation,
         scope: _scope,
         flagSelection: fetcher.flagSelection,
+        observeFullEvaluationData: assignments.observeFullEvaluationData,
       );
       lastLoadError = null;
       _assignmentsWithheld = false;

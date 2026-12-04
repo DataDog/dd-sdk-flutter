@@ -288,13 +288,18 @@ void main() {
       );
       expect(mismatch.value, 7);
       expect(mismatch.error, FlagEvaluationError.typeMismatch);
-      expect(mismatch.flagMetadata, isEmpty);
+      expect(mismatch.flagMetadata, {
+        '__dd_eval_timestamp_ms': isA<int>(),
+        '__dd_observe_full_evaluation_data': false,
+      });
 
       final success = client.getBooleanDetails(
         key: 'show-paywall',
         defaultValue: false,
       );
       expect(success.flagMetadata, {
+        '__dd_eval_timestamp_ms': isA<int>(),
+        '__dd_observe_full_evaluation_data': false,
         'allocationKey': 'allocation-a',
         'doLog': true,
         'variationType': 'boolean',
