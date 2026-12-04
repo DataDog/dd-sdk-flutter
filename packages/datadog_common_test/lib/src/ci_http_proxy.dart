@@ -6,11 +6,11 @@ import 'dart:io';
 
 /// The CI egress proxy, as `host:port`, that `tools/ci` passes to Android
 /// integration tests. Empty outside CI.
-const _ciHttpProxy = String.fromEnvironment('DD_CI_HTTP_PROXY');
+const _ciHttpProxy = String.fromEnvironment('DDCI_HTTP_PROXY');
 
 /// Sends [HttpClient] requests to remote hosts through the CI egress proxy in
-/// `DD_CI_HTTP_PROXY`, because Dart ignores the Android global proxy. Does
-/// nothing when `DD_CI_HTTP_PROXY` is not set.
+/// `DDCI_HTTP_PROXY`, because Dart ignores the Android global proxy. Does
+/// nothing when `DDCI_HTTP_PROXY` is not set.
 void installCiHttpProxyOverrides() {
   if (_ciHttpProxy.isEmpty) return;
   HttpOverrides.global = CiHttpProxyOverrides(

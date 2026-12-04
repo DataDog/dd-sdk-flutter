@@ -155,7 +155,7 @@ Future<String?> _bootId(String id, DateTime deadline) async {
 /// guest's global proxy. `null` when HTTPS_PROXY is not set.
 String? androidEgressProxyDartDefine([Map<String, String>? environment]) =>
     switch (_guestEgressProxy(environment)) {
-      (:final host, :final port) => 'DD_CI_HTTP_PROXY=$host:$port',
+      (:final host, :final port) => 'DDCI_HTTP_PROXY=$host:$port',
       null => null,
     };
 
