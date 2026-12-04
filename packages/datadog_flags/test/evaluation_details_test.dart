@@ -305,4 +305,27 @@ void main() {
       });
     }
   });
+
+  test('uses the requested hook value type after generic type erasure', () {
+    final details = openfeature.FlagEvaluationDetails<Object>(
+      flagKey: 'number',
+      value: 12.0,
+      flagMetadata: const {datadogVariationTypeMetadata: 'number'},
+    );
+
+    expect(
+      normalizeOpenFeatureEvaluationDetails(
+        details,
+        requestedValueType: openfeature.FlagValueType.integer,
+      ).valueType,
+      DatadogFlagValueType.integer,
+    );
+    expect(
+      normalizeOpenFeatureEvaluationDetails(
+        details,
+        requestedValueType: openfeature.FlagValueType.double,
+      ).valueType,
+      DatadogFlagValueType.double,
+    );
+  });
 }

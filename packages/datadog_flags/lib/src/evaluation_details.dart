@@ -154,6 +154,7 @@ int evaluationTimestamp(DateTime Function() dateProvider) {
 
 DatadogFlagEvaluationDetails<T> normalizeOpenFeatureEvaluationDetails<T>(
   openfeature.FlagEvaluationDetails<T> details, {
+  openfeature.FlagValueType? requestedValueType,
   DateTime Function() dateProvider = DateTime.now,
   FlagsLogger logger = const FlagsLogger(),
 }) => _normalize(
@@ -164,6 +165,7 @@ DatadogFlagEvaluationDetails<T> normalizeOpenFeatureEvaluationDetails<T>(
   errorCode: details.errorCode,
   errorMessage: details.errorMessage,
   metadata: details.flagMetadata,
+  requestedValueType: requestedValueType,
   dateProvider: dateProvider,
   logger: logger,
 );
@@ -180,6 +182,7 @@ DatadogFlagEvaluationDetails<T> normalizeNativeEvaluationDetails<T>(
   errorCode: details.error?.openFeatureCode,
   errorMessage: details.error?.message,
   metadata: details.flagMetadata,
+  requestedValueType: null,
   dateProvider: dateProvider,
   logger: logger,
 );
@@ -192,6 +195,7 @@ DatadogFlagEvaluationDetails<T> _normalize<T>({
   required openfeature.ErrorCode? errorCode,
   required String? errorMessage,
   required Map<String, Object> metadata,
+  required openfeature.FlagValueType? requestedValueType,
   required DateTime Function() dateProvider,
   required FlagsLogger logger,
 }) {
@@ -205,7 +209,7 @@ DatadogFlagEvaluationDetails<T> _normalize<T>({
   return DatadogFlagEvaluationDetails(
     flagKey: flagKey,
     value: value,
-    valueType: _readValueType(metadata, value),
+    valueType: _readValueType<T>(metadata, value, requestedValueType),
     variant: variant,
     reason: resolvedReason,
     errorCode: errorCode,
@@ -274,25 +278,47 @@ int? _readTimestamp(Object? value) {
   return timestamp != null && timestamp >= 0 ? timestamp : null;
 }
 
-DatadogFlagValueType _readValueType(
+DatadogFlagValueType _readValueType<T>(
   Map<String, Object> metadata,
   Object? value,
+  openfeature.FlagValueType? requestedValueType,
 ) {
+  final requested = switch (requestedValueType) {
+    openfeature.FlagValueType.boolean => DatadogFlagValueType.boolean,
+    openfeature.FlagValueType.string => DatadogFlagValueType.string,
+    openfeature.FlagValueType.integer => DatadogFlagValueType.integer,
+    openfeature.FlagValueType.double => DatadogFlagValueType.double,
+    openfeature.FlagValueType.structure => DatadogFlagValueType.object,
+    null => null,
+  };
+  if (requested != null) return requested;
   final configured = metadata[datadogVariationTypeMetadata];
   return switch (configured) {
     'boolean' => DatadogFlagValueType.boolean,
     'string' => DatadogFlagValueType.string,
     'integer' => DatadogFlagValueType.integer,
-    'float' || 'number' => DatadogFlagValueType.double,
+    'float' => DatadogFlagValueType.double,
+    'number' => _readNumberValueType<T>(value),
     'object' => DatadogFlagValueType.object,
-    _ => switch (value) {
-      bool() => DatadogFlagValueType.boolean,
-      String() => DatadogFlagValueType.string,
-      int() => DatadogFlagValueType.integer,
-      double() => DatadogFlagValueType.double,
-      _ => DatadogFlagValueType.object,
-    },
+    _ => _readRuntimeValueType<T>(value),
   };
+}
+
+DatadogFlagValueType _readRuntimeValueType<T>(Object? value) {
+  if (value is num) return _readNumberValueType<T>(value);
+  return switch (value) {
+    bool() => DatadogFlagValueType.boolean,
+    String() => DatadogFlagValueType.string,
+    _ => DatadogFlagValueType.object,
+  };
+}
+
+DatadogFlagValueType _readNumberValueType<T>(Object? value) {
+  if (T == int) return DatadogFlagValueType.integer;
+  if (T == double) return DatadogFlagValueType.double;
+  return value is int
+      ? DatadogFlagValueType.integer
+      : DatadogFlagValueType.double;
 }
 
 RoutedFeatureMaps? _readFeatures(Map<String, Object> metadata) {
