@@ -7,6 +7,7 @@
 library;
 
 export 'src/evaluation_details.dart';
+export 'src/extended_evaluation_details.dart';
 export 'src/flags_client.dart'
     show
         datadogInternalAllocationKeyMetadata,
