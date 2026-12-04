@@ -29,13 +29,22 @@ final class DatadogRumHook extends HookAdapter {
     HookHints hints,
   ) {
     if (!DatadogProvider.isTrackedEvaluation(details)) return;
-    final normalized = normalizeOpenFeatureEvaluationDetails(
+    final root = normalizeOpenFeatureEvaluationDetails(
       details,
       requestedValueType: context.flagValueType,
     );
-    if (!shouldTrackRumEvaluation(normalized)) return;
-    if (normalized.value case final value?) {
-      _sdk.rum?.addFeatureFlagEvaluation(normalized.flagKey, value);
+    final extended = rehydrateEvaluationDetails(root, details.flagMetadata);
+    final rootSucceeded = root.errorCode == null && root.reason != 'ERROR';
+    if (!rootSucceeded) return;
+    for (final normalized in [...extended.parentEvaluations, extended.root]) {
+      if (!shouldTrackRumEvaluation(normalized)) continue;
+      if (normalized.value case final value?) {
+        try {
+          _sdk.rum?.addFeatureFlagEvaluation(normalized.flagKey, value);
+        } on Object {
+          // Telemetry failures must not affect the evaluation or later records.
+        }
+      }
     }
   }
 }

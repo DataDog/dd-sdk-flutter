@@ -161,7 +161,7 @@ class DefaultDatadogFlagsClient
       onEvaluationContext: (context) => evaluationContext = context,
     );
     if (!isShutdown) {
-      telemetryProcessor.process(
+      telemetryProcessor.processRoot(
         normalizeNativeEvaluationDetails(details),
         evaluationContext,
       );

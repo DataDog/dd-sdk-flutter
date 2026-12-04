@@ -18,6 +18,7 @@ import 'evaluation_context.dart';
 import 'evaluation_details.dart';
 import 'exposure_hook.dart';
 import 'exposure_logger.dart';
+import 'extended_evaluation_details.dart';
 import 'flag_telemetry_processor.dart';
 import 'flag_selection.dart';
 import 'flags_client.dart';
@@ -1102,7 +1103,10 @@ final class _TelemetryHook extends openfeature.HookAdapter {
       ),
       requestedValueType: context.flagValueType,
     );
-    final decision = processor.process(normalized, frame.evaluationContext);
+    final decision = processor.process(
+      rehydrateEvaluationDetails(normalized, metadata),
+      frame.evaluationContext,
+    );
     if (decision.isExposure) {
       recordExposureDecision(details, isCacheHit: decision.isCacheHit);
     }
