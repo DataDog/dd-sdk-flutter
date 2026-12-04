@@ -84,27 +84,110 @@ Future<void> recoverAndroidEmulators() async {
   }
 
   for (final id in devices.keys) {
-    print('Rebooting $id');
-    final deadline = DateTime.now().add(_emulatorBootTimeout);
-    await shellRun(adbCommand, [
-      '-s',
-      id,
-      'reboot',
-    ], timeout: deadline.difference(DateTime.now()));
-
-    await shellRun(adbCommand, [
-      '-s',
-      id,
-      'wait-for-device',
-    ], timeout: deadline.difference(DateTime.now()));
-
-    var booted = false;
-    while (!booted && DateTime.now().isBefore(deadline)) {
-      booted = await _hasBooted(id, deadline);
-      if (!booted) await Future.delayed(_emulatorPollInterval);
-    }
-    if (!booted) throw Exception('Timed out waiting for $id to finish booting');
+    await _rebootEmulator(id);
   }
+}
+
+Future<void> _rebootEmulator(String id) async {
+  print('Rebooting $id');
+  final deadline = DateTime.now().add(_emulatorBootTimeout);
+  final previousBootId = await _bootId(id, deadline);
+  await shellRun(adbCommand, [
+    '-s',
+    id,
+    'reboot',
+  ], timeout: deadline.difference(DateTime.now()));
+
+  await shellRun(adbCommand, [
+    '-s',
+    id,
+    'wait-for-device',
+  ], timeout: deadline.difference(DateTime.now()));
+
+  var booted = false;
+  while (!booted && DateTime.now().isBefore(deadline)) {
+    // `sys.boot_completed` stays set until the old boot shuts down.
+    booted =
+        await _bootId(id, deadline) != previousBootId &&
+        await _hasBooted(id, deadline);
+    if (!booted) await Future.delayed(_emulatorPollInterval);
+  }
+  if (!booted) throw Exception('Timed out waiting for $id to finish booting');
+}
+
+Future<String?> _bootId(String id, DateTime deadline) async {
+  try {
+    final result = await shellRun(adbCommand, [
+      '-s',
+      id,
+      'shell',
+      'cat',
+      '/proc/sys/kernel/random/boot_id',
+    ], timeout: deadline.difference(DateTime.now()));
+    return result.trim();
+  } on Exception {
+    // ADB can lose the transport briefly during boot.
+    return null;
+  }
+}
+
+/// The guest's address for the CI egress proxy in HTTPS_PROXY. The emulator
+/// maps 10.0.2.2 to the host's loopback interface.
+({String host, int port})? _guestEgressProxy() {
+  final httpsProxy = Platform.environment['HTTPS_PROXY'];
+  if (httpsProxy == null || httpsProxy.isEmpty) return null;
+
+  final uri = Uri.tryParse(
+    httpsProxy.contains('://') ? httpsProxy : 'http://$httpsProxy',
+  );
+  if (uri == null || uri.host.isEmpty || !uri.hasPort) {
+    print('Ignoring HTTPS_PROXY without a host and port: $httpsProxy');
+    return null;
+  }
+  final isLoopback = ['localhost', '127.0.0.1', '::1'].contains(uri.host);
+  return (host: isLoopback ? '10.0.2.2' : uri.host, port: uri.port);
+}
+
+/// Sets the guest's global HTTP proxy to the CI egress proxy, so Chromium,
+/// WebView and Google Play services connect through it by hostname instead of
+/// directly, including over QUIC. Dart's HttpClient ignores this proxy.
+///
+/// API 33 reads the global proxy settings only at boot, so this reboots the
+/// emulator. The legacy `http_proxy` setting applies live but has no exclusion
+/// list, which would proxy requests to servers on the device's loopback.
+Future<void> _applyEgressProxy(String id) async {
+  final proxy = _guestEgressProxy();
+  if (proxy == null) return;
+
+  print('Setting the $id global HTTP proxy to ${proxy.host}:${proxy.port}');
+  for (final (name, value) in [
+    ('global_http_proxy_host', proxy.host),
+    ('global_http_proxy_port', '${proxy.port}'),
+    ('global_http_proxy_exclusion_list', 'localhost,127.0.0.1,10.0.2.2'),
+  ]) {
+    await shellRun(adbCommand, [
+      '-s',
+      id,
+      'shell',
+      'settings',
+      'put',
+      'global',
+      name,
+      value,
+    ]);
+  }
+  await _rebootEmulator(id);
+
+  final host = await shellRun(adbCommand, [
+    '-s',
+    id,
+    'shell',
+    'settings',
+    'get',
+    'global',
+    'global_http_proxy_host',
+  ]);
+  print('$id global_http_proxy_host after reboot: ${host.trim()}');
 }
 
 Future<bool> launchAndroidEmulator({
@@ -281,6 +364,7 @@ shift
     );
     if (device != null && await _hasBooted(device.key, deadline)) {
       print('${device.key} finished booting.');
+      await _applyEgressProxy(device.key);
       return true;
     }
     await Future.delayed(_emulatorPollInterval);
