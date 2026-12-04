@@ -55,7 +55,8 @@ try {
 final enabled = api.getClient().getBooleanValue('checkout.enabled', false);
 ```
 
-The hook adds the variant from a successful evaluation to the active RUM view.
+The hook adds the final effective value from a successful evaluation to the
+active RUM view.
 It runs in the OpenFeature `finally` stage and tags only the final result.
 It skips errors, results without a variant, and evaluations from a
 `DatadogProvider` created with `trackEvaluations: false`.
