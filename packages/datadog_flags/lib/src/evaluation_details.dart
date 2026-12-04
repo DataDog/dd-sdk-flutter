@@ -315,13 +315,14 @@ RoutedFeatureMaps? _readFeatures(Map<String, Object> metadata) {
   );
 }
 
-Map<String, Object> _validFeatureValues(Map<String, Object> features) => {
-  for (final entry in features.entries)
-    if (entry.value is String ||
-        entry.value is bool ||
-        (entry.value is num && (entry.value as num).isFinite))
-      entry.key: entry.value,
-};
+Map<String, Object> _validFeatureValues(Map<String, Object> features) =>
+    Map.unmodifiable({
+      for (final entry in features.entries)
+        if (entry.value is String ||
+            entry.value is bool ||
+            (entry.value is num && (entry.value as num).isFinite))
+          entry.key: entry.value,
+    });
 
 extension on FlagEvaluationError {
   openfeature.ErrorCode get openFeatureCode => switch (this) {

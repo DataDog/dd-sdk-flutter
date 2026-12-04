@@ -165,6 +165,33 @@ void main() {
     expect(normalized.features?.evaluationEvent, isNull);
   });
 
+  test('normalizes routed feature destinations as immutable maps', () {
+    final normalized = normalizeNativeEvaluationDetails(
+      FlagDetails<bool>(
+        key: 'flag',
+        value: true,
+        flagMetadata: const {
+          '__dd_feature.hook': 'public',
+          '__dd_exposure_feature.exp': true,
+          '__dd_evaluation_feature.eval': 2.0,
+        },
+      ),
+    );
+
+    expect(
+      () => normalized.features!.publicHook!['new'] = 'value',
+      throwsUnsupportedError,
+    );
+    expect(
+      () => normalized.features!.exposureEvent!['new'] = true,
+      throwsUnsupportedError,
+    );
+    expect(
+      () => normalized.features!.evaluationEvent!['new'] = 3,
+      throwsUnsupportedError,
+    );
+  });
+
   test('uses one fallback for a negative evaluation timestamp', () {
     var reads = 0;
     final normalized = normalizeOpenFeatureEvaluationDetails(
