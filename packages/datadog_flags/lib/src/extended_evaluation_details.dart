@@ -211,10 +211,18 @@ String? encodeExtendedEvaluationDetailsWire(
       !wire.parentEvaluations.every(_isEncodableParent)) {
     return null;
   }
-  final encoded = jsonEncode({
-    'v': wire.version,
-    'p': wire.parentEvaluations.map(_encodeParent).toList(),
-  });
+  late final String encoded;
+  try {
+    encoded = jsonEncode({
+      'v': wire.version,
+      'p': wire.parentEvaluations.map(_encodeParent).toList(),
+    });
+  } on JsonUnsupportedObjectError {
+    // Object flag values are returned by reference today. If an application
+    // mutates one to contain a non-JSON value, omit parent telemetry without
+    // changing the usable root evaluation.
+    return null;
+  }
   return utf8.encode(encoded).length <= maxExtendedEvaluationBytes
       ? encoded
       : null;

@@ -714,6 +714,37 @@ void main() {
     );
   });
 
+  test(
+    'mutated non-JSON parent value omits telemetry without failing root',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _dependencyAssignmentsResponse(
+          parentVariationType: 'object',
+          parentVariationValue: <String, Object?>{'enabled': true},
+        ),
+        trackExposures: false,
+        trackEvaluations: false,
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final parent = client.getObjectDetails(key: 'parent', defaultValue: null);
+      (parent.value! as Map<String, Object?>)['mutated'] = DateTime.utc(2026);
+
+      final root = client.getBooleanDetails(key: 'root', defaultValue: false);
+
+      expect(root.value, isTrue);
+      expect(root.error, isNull);
+      expect(
+        root.flagMetadata[datadogExtendedEvaluationDetailsMetadata],
+        isNull,
+      );
+    },
+  );
+
   test('does not emit exposures when tracking is disabled', () async {
     final requests = <http.Request>[];
     final client = await _createClient(
@@ -2051,6 +2082,8 @@ Map<String, Object?> _assignmentsResponse({
 Map<String, Object?> _dependencyAssignmentsResponse({
   bool rootError = false,
   bool multipleParents = false,
+  String parentVariationType = 'boolean',
+  Object parentVariationValue = true,
 }) {
   final dependencyEvaluations = [
     {'flagKey': 'parent', 'isPresentInAssignment': true},
@@ -2064,8 +2097,8 @@ Map<String, Object?> _dependencyAssignmentsResponse({
           'parent': _assignment(
             allocationKey: 'parent-allocation',
             variationKey: 'parent-on',
-            variationType: 'boolean',
-            variationValue: true,
+            variationType: parentVariationType,
+            variationValue: parentVariationValue,
           ),
           if (multipleParents)
             'second-parent': _assignment(
