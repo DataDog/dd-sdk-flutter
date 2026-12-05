@@ -7,6 +7,7 @@ import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
 
 import 'assignment.dart';
+import 'dependency_evaluation.dart';
 import 'flag_key_obfuscation.dart';
 
 part 'precompute_response.g.dart';
@@ -41,6 +42,8 @@ final class PrecomputeAttributes {
   final String? environment;
   @JsonKey(fromJson: _flagsFromJson)
   final Map<String, FlagAssignment> flags;
+  @JsonKey(fromJson: _flagEvaluationErrorsFromJson)
+  final Map<String, FlagEvaluationFailure> flagEvaluationErrors;
   @JsonKey(includeFromJson: false)
   final FlagKeyObfuscation? obfuscation;
   @JsonKey(defaultValue: false)
@@ -50,6 +53,7 @@ final class PrecomputeAttributes {
     this.createdAt,
     this.environment,
     required this.flags,
+    this.flagEvaluationErrors = const {},
     this.obfuscation,
     this.observeFullEvaluationData = false,
   });
@@ -57,10 +61,12 @@ final class PrecomputeAttributes {
   factory PrecomputeAttributes.fromJson(Map<String, Object?> json) {
     final obfuscation = FlagKeyObfuscation.fromSnapshot(json);
     final flags = json['flags'] as Map<String, dynamic>;
-    obfuscation?.validateKeys(flags.keys);
+    final errors = json['flagEvaluationErrors'] as Map<String, dynamic>?;
+    obfuscation?.validateKeys({...flags.keys, ...?errors?.keys});
     final decoded = _$PrecomputeAttributesFromJson(json);
     return PrecomputeAttributes(
       flags: decoded.flags,
+      flagEvaluationErrors: decoded.flagEvaluationErrors,
       createdAt: decoded.createdAt,
       environment: decoded.environment,
       obfuscation: obfuscation,
@@ -68,6 +74,21 @@ final class PrecomputeAttributes {
     );
   }
 }
+
+Map<String, FlagEvaluationFailure> _flagEvaluationErrorsFromJson(
+  Map<String, dynamic>? json,
+) => json == null
+    ? const {}
+    : Map.unmodifiable(
+        json.map(
+          (key, value) => MapEntry(
+            key,
+            FlagEvaluationFailure.fromJson(
+              Map<String, Object?>.from(value as Map),
+            ),
+          ),
+        ),
+      );
 
 Map<String, FlagAssignment> _flagsFromJson(Map<String, dynamic> json) {
   final assignments = <String, FlagAssignment>{};

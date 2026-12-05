@@ -8,6 +8,8 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 
 import 'assignment.dart';
+import 'dependency_evaluation.dart';
+import 'dependency_key_encryption.dart';
 import 'evaluation_context.dart';
 import 'flag_assignments_fetcher.dart';
 import 'flag_selection.dart';
@@ -101,6 +103,98 @@ class FlagsRepository {
     return lookupKey == null ? null : data.flags[lookupKey];
   }
 
+  /// Resolves one root and its ordered dependency trace from the same snapshot.
+  FlagResolutionData flagResolution(String key) {
+    final data = _assignmentsWithheld ? null : _state?.data;
+    if (data == null) return const FlagResolutionData();
+    final encoding = data.obfuscation;
+    final lookupKey = encoding == null ? key : encoding.encodeKey(key);
+    if (lookupKey == null) return const FlagResolutionData();
+    final assignment = data.flags[lookupKey];
+    final failure = data.flagEvaluationErrors[lookupKey];
+    final trace =
+        assignment?.dependencyEvaluations ??
+        failure?.dependencyEvaluations ??
+        const <DependencyEvaluation>[];
+    if (encoding != null &&
+        trace.isNotEmpty &&
+        !encoding.supportsDependencyKeyEncryption) {
+      return const FlagResolutionData(
+        failure: FlagEvaluationFailure(
+          reason: 'ERROR',
+          errorCode: 'GENERAL',
+          errorMessage: 'Unsupported dependency flag-key encryption scheme',
+        ),
+      );
+    }
+    final dependencies = <ResolvedDependencyEvaluation>[];
+    for (final dependency in trace) {
+      final String dependencyKey;
+      try {
+        dependencyKey = encoding == null
+            ? dependency.flagKey
+            : decryptDependencyFlagKey(
+                encryptedFlagKey: dependency.flagKey,
+                rootFlagKey: key,
+                obfuscation: encoding,
+              );
+      } on FormatException {
+        return const FlagResolutionData(
+          failure: FlagEvaluationFailure(
+            reason: 'ERROR',
+            errorCode: 'GENERAL',
+            errorMessage: 'Invalid encrypted dependency flag key',
+          ),
+        );
+      }
+      if (dependency case FailedDependencyEvaluation()) {
+        dependencies.add(
+          ResolvedDependencyEvaluation.error(
+            flagKey: dependencyKey,
+            errorCode: dependency.errorCode,
+            errorMessage: dependency.errorMessage,
+          ),
+        );
+        continue;
+      }
+      final dependencyLookupKey = encoding == null
+          ? dependencyKey
+          : encoding.encodeKey(dependencyKey);
+      final dependencyAssignment = dependencyLookupKey == null
+          ? null
+          : data.flags[dependencyLookupKey];
+      if (dependencyAssignment == null) {
+        return FlagResolutionData(
+          failure: const FlagEvaluationFailure(
+            reason: 'ERROR',
+            errorCode: 'GENERAL',
+            errorMessage: 'Dependency assignment is missing',
+          ),
+          dependencies: List.unmodifiable([
+            ...dependencies,
+            ResolvedDependencyEvaluation.error(
+              flagKey: dependencyKey,
+              errorCode: 'GENERAL',
+            ),
+          ]),
+        );
+      }
+      dependencies.add(
+        ResolvedDependencyEvaluation.success(
+          flagKey: dependencyKey,
+          assignment: dependencyAssignment,
+          isPresentInAssignment: (dependency as SuccessfulDependencyEvaluation)
+              .isPresentInAssignment,
+        ),
+      );
+    }
+    return FlagResolutionData(
+      assignment: assignment,
+      failure: failure,
+      dependencies: List.unmodifiable(dependencies),
+    );
+  }
+
   bool get isRestoredFromStore => _state?.restoredFromStore ?? false;
 
   bool get observeFullEvaluationData =>
@@ -168,6 +262,7 @@ class FlagsRepository {
       _state = _InstalledFlagsState(
         data: FlagsData(
           flags: matchingCached.flags,
+          flagEvaluationErrors: matchingCached.flagEvaluationErrors,
           context: matchingCached.context.targetingContext,
           date: matchingCached.date,
           obfuscation: matchingCached.obfuscation,
@@ -190,6 +285,7 @@ class FlagsRepository {
       }
       final data = FlagsData(
         flags: assignments.flags,
+        flagEvaluationErrors: assignments.flagEvaluationErrors,
         context: context.targetingContext,
         date: dateProvider(),
         obfuscation: assignments.obfuscation,

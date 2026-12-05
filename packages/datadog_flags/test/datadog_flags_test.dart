@@ -549,6 +549,202 @@ void main() {
     },
   );
 
+  test(
+    'emits dependency evaluations and exposures before the root natively',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _dependencyAssignmentsResponse(),
+        trackExposures: true,
+        trackEvaluations: true,
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final details = client.getBooleanDetails(
+        key: 'root',
+        defaultValue: false,
+      );
+      await client.shutdown();
+
+      expect(details.value, isTrue);
+      expect(
+        [
+          for (final request in _evaluationRequests(requests))
+            for (final event in _flagEvaluationEvents(request))
+              (event['flag']! as Map<String, Object?>)['key'],
+        ],
+        ['parent', 'root'],
+      );
+      expect(
+        [
+          for (final request in _exposureRequests(requests))
+            for (final event in _exposureEvents(request))
+              (event['flag']! as Map<String, Object?>)['key'],
+        ],
+        ['parent', 'root'],
+      );
+    },
+  );
+
+  test(
+    'root failure keeps native parent evaluations and suppresses exposures',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _dependencyAssignmentsResponse(rootError: true),
+        trackExposures: true,
+        trackEvaluations: true,
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final details = client.getBooleanDetails(
+        key: 'root',
+        defaultValue: false,
+      );
+      await client.shutdown();
+
+      expect(details.error, FlagEvaluationError.general);
+      expect(
+        [
+          for (final request in _evaluationRequests(requests))
+            for (final event in _flagEvaluationEvents(request))
+              (event['flag']! as Map<String, Object?>)['key'],
+        ],
+        ['parent', 'root'],
+      );
+      expect(_exposureRequests(requests), isEmpty);
+    },
+  );
+
+  test(
+    'restores a failed root and ordered dependency evaluations from storage',
+    () async {
+      final store = InMemoryDatadogFlagsStore();
+      final owner = DatadogFlags();
+      addTearDown(owner.disable);
+      await owner.enable(
+        configuration: DatadogFlagsConfiguration(
+          datadogConfig: _datadogConfig(),
+          httpClient: _clientWithResponse(
+            <http.Request>[],
+            _dependencyAssignmentsResponse(
+              rootError: true,
+              multipleParents: true,
+            ),
+          ),
+          store: store,
+          trackEvaluations: false,
+          trackExposures: false,
+        ),
+      );
+      final first = owner.sharedClient();
+      await first.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+      expect(
+        first.getBooleanDetails(key: 'root', defaultValue: false).error,
+        FlagEvaluationError.general,
+      );
+      await owner.disable();
+
+      await owner.enable(
+        configuration: DatadogFlagsConfiguration(
+          datadogConfig: _datadogConfig(),
+          httpClient: MockClient((_) async => http.Response('{}', 503)),
+          store: store,
+          trackEvaluations: false,
+          trackExposures: false,
+        ),
+      );
+      final restored = owner.sharedClient();
+      await restored.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+      final restoredDetails = restored.getBooleanDetails(
+        key: 'root',
+        defaultValue: false,
+      );
+      final extended = rehydrateEvaluationDetails(
+        normalizeNativeEvaluationDetails(restoredDetails),
+        restoredDetails.flagMetadata,
+      );
+
+      expect(restoredDetails.reason, 'ERROR');
+      expect(restoredDetails.error, FlagEvaluationError.general);
+      expect(restoredDetails.errorMessage, 'root failed');
+      expect(
+        extended.parentEvaluations
+            .map((parent) => (parent.flagKey, parent.variant))
+            .toList(),
+        [('parent', 'parent-on'), ('second-parent', 'second-parent-on')],
+      );
+    },
+  );
+
+  test('dependency exposure verdict shares the standalone cache', () async {
+    final requests = <http.Request>[];
+    final client = await _createClient(
+      requests: requests,
+      response: _dependencyAssignmentsResponse(),
+      trackExposures: true,
+      trackEvaluations: false,
+    );
+    await client.initialize(
+      const FlagsEvaluationContext(targetingKey: 'user-123'),
+    );
+
+    client.getBooleanDetails(key: 'root', defaultValue: false);
+    client.getBooleanDetails(key: 'root', defaultValue: false);
+    client.getBooleanDetails(key: 'parent', defaultValue: false);
+    await client.shutdown();
+
+    expect(
+      [
+        for (final request in _exposureRequests(requests))
+          for (final event in _exposureEvents(request))
+            (event['flag']! as Map<String, Object?>)['key'],
+      ],
+      ['parent', 'root'],
+    );
+  });
+
+  test(
+    'mutated non-JSON parent value omits telemetry without failing root',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _dependencyAssignmentsResponse(
+          parentVariationType: 'object',
+          parentVariationValue: <String, Object?>{'enabled': true},
+        ),
+        trackExposures: false,
+        trackEvaluations: false,
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final parent = client.getObjectDetails(key: 'parent', defaultValue: null);
+      (parent.value! as Map<String, Object?>)['mutated'] = DateTime.utc(2026);
+
+      final root = client.getBooleanDetails(key: 'root', defaultValue: false);
+
+      expect(root.value, isTrue);
+      expect(root.error, isNull);
+      expect(
+        root.flagMetadata[datadogExtendedEvaluationDetailsMetadata],
+        isNull,
+      );
+    },
+  );
+
   test('does not emit exposures when tracking is disabled', () async {
     final requests = <http.Request>[];
     final client = await _createClient(
@@ -1878,6 +2074,59 @@ Map<String, Object?> _assignmentsResponse({
           },
           ...additionalFlags,
         },
+      },
+    },
+  };
+}
+
+Map<String, Object?> _dependencyAssignmentsResponse({
+  bool rootError = false,
+  bool multipleParents = false,
+  String parentVariationType = 'boolean',
+  Object parentVariationValue = true,
+}) {
+  final dependencyEvaluations = [
+    {'flagKey': 'parent', 'isPresentInAssignment': true},
+    if (multipleParents)
+      {'flagKey': 'second-parent', 'isPresentInAssignment': true},
+  ];
+  return {
+    'data': {
+      'attributes': {
+        'flags': {
+          'parent': _assignment(
+            allocationKey: 'parent-allocation',
+            variationKey: 'parent-on',
+            variationType: parentVariationType,
+            variationValue: parentVariationValue,
+          ),
+          if (multipleParents)
+            'second-parent': _assignment(
+              allocationKey: 'second-parent-allocation',
+              variationKey: 'second-parent-on',
+              variationType: 'boolean',
+              variationValue: true,
+            ),
+          if (!rootError)
+            'root': {
+              ..._assignment(
+                allocationKey: 'root-allocation',
+                variationKey: 'root-on',
+                variationType: 'boolean',
+                variationValue: true,
+              ),
+              'dependencyEvaluations': dependencyEvaluations,
+            },
+        },
+        if (rootError)
+          'flagEvaluationErrors': {
+            'root': {
+              'reason': 'ERROR',
+              'errorCode': 'GENERAL',
+              'errorMessage': 'root failed',
+              'dependencyEvaluations': dependencyEvaluations,
+            },
+          },
       },
     },
   };

@@ -15,7 +15,10 @@ enum FlagEvaluationError {
   flagNotFound('FLAG_NOT_FOUND'),
 
   /// The requested flag type did not match the assigned value type.
-  typeMismatch('TYPE_MISMATCH');
+  typeMismatch('TYPE_MISMATCH'),
+
+  /// The assignments service reported an evaluation failure.
+  general('GENERAL');
 
   /// OpenFeature-compatible error code.
   final String code;

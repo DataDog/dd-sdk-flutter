@@ -10,6 +10,7 @@ import 'package:meta/meta.dart';
 
 import 'assignment.dart';
 import 'datadog_flags_config.dart';
+import 'dependency_evaluation.dart';
 import 'evaluation_context.dart';
 import 'flag_key_obfuscation.dart';
 import 'flag_selection.dart';
@@ -35,6 +36,9 @@ class FlagsData {
   /// Assignments keyed by the wire key for this snapshot's encoding.
   final Map<String, FlagAssignment> flags;
 
+  /// Evaluation failures keyed by the wire key for this snapshot's encoding.
+  final Map<String, FlagEvaluationFailure> flagEvaluationErrors;
+
   /// Evaluation context that produced [flags].
   final FlagsEvaluationContext context;
 
@@ -58,6 +62,7 @@ class FlagsData {
   /// Creates a flag assignment snapshot.
   const FlagsData({
     required this.flags,
+    this.flagEvaluationErrors = const {},
     required this.context,
     required this.date,
     this.obfuscation,
@@ -77,7 +82,11 @@ class FlagsData {
         : obfuscation == null
         ? json['flags'] as Map<String, Object?>? ?? const {}
         : json['encodedFlags'] as Map<String, Object?>;
-    obfuscation?.validateKeys(flags.keys);
+    final errors = obfuscation == null
+        ? json['flagEvaluationErrors'] as Map<String, Object?>? ?? const {}
+        : json['encodedFlagEvaluationErrors'] as Map<String, Object?>? ??
+              const {};
+    obfuscation?.validateKeys({...flags.keys, ...errors.keys});
     return FlagsData(
       flags: flags.map((key, value) {
         return MapEntry(
@@ -85,6 +94,14 @@ class FlagsData {
           FlagAssignment.fromJson(Map<String, Object?>.from(value as Map)),
         );
       }),
+      flagEvaluationErrors: errors.map(
+        (key, value) => MapEntry(
+          key,
+          FlagEvaluationFailure.fromJson(
+            Map<String, Object?>.from(value as Map),
+          ),
+        ),
+      ),
       context: FlagsEvaluationContext.fromJson(
         Map<String, Object?>.from(json['context'] as Map),
       ),
@@ -115,6 +132,15 @@ class FlagsData {
         'encodedFlags': flags.map(
           (key, value) => MapEntry(key, value.toJson()),
         ),
+      if (flagEvaluationErrors.isNotEmpty)
+        if (obfuscation == null)
+          'flagEvaluationErrors': flagEvaluationErrors.map(
+            (key, value) => MapEntry(key, value.toJson()),
+          )
+        else
+          'encodedFlagEvaluationErrors': flagEvaluationErrors.map(
+            (key, value) => MapEntry(key, value.toJson()),
+          ),
       'context': context.toJson(),
       'date': date.toIso8601String(),
       if (scope != null) 'scope': scope,

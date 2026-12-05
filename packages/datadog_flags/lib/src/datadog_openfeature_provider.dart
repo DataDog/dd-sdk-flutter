@@ -462,7 +462,7 @@ final class DatadogProvider
       return openfeature.ResolutionDetails(
         value: defaultValue,
         errorCode: errorCode,
-        errorMessage: details.error!.message,
+        errorMessage: details.errorMessage ?? details.error!.message,
         reason: 'ERROR',
         flagMetadata: details.flagMetadata,
       );
@@ -886,6 +886,7 @@ final class DatadogProvider
       variant: details.variant,
       reason: details.reason,
       error: details.error,
+      errorMessage: details.errorMessage,
       flagMetadata: {
         ...details.flagMetadata,
         ...telemetryPolicyMetadata(
@@ -914,7 +915,7 @@ final class DatadogProvider
     return openfeature.ResolutionDetails(
       value: errorCode == null ? details.value : defaultValue,
       errorCode: errorCode,
-      errorMessage: details.error?.message,
+      errorMessage: details.errorMessage ?? details.error?.message,
       reason: errorCode == null ? details.reason : 'ERROR',
       variant: details.variant,
       flagMetadata: details.flagMetadata,
@@ -1129,6 +1130,7 @@ extension _OpenFeatureError on FlagEvaluationError {
       openfeature.ErrorCode.providerNotReady,
     FlagEvaluationError.flagNotFound => openfeature.ErrorCode.flagNotFound,
     FlagEvaluationError.typeMismatch => openfeature.ErrorCode.typeMismatch,
+    FlagEvaluationError.general => openfeature.ErrorCode.general,
   };
 
   String get message => 'Datadog flag evaluation failed with $code.';
