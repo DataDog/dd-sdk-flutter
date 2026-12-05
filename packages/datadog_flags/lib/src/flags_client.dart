@@ -148,6 +148,9 @@ class FlagDetails<T> {
   /// Programmatic error describing why the default value was returned.
   final FlagEvaluationError? error;
 
+  /// Sanitized provider error message, when supplied by the assignments service.
+  final String? errorMessage;
+
   /// Provider-specific metadata associated with a successful evaluation.
   final Map<String, Object> flagMetadata;
 
@@ -158,6 +161,7 @@ class FlagDetails<T> {
     this.variant,
     this.reason,
     this.error,
+    this.errorMessage,
     this.flagMetadata = const {},
   });
 }

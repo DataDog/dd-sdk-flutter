@@ -10,8 +10,12 @@ import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart'
     as openfeature;
 
 import 'evaluation_details.dart';
+import 'dependency_evaluation.dart';
+import 'evaluation_context.dart';
+import 'exposure_logger.dart';
 import 'flags_log.dart';
 import 'intake_platform.dart';
+import 'split_features.dart';
 
 const datadogExtendedEvaluationDetailsMetadata =
     '__dd_extended_evaluation_details';
@@ -99,8 +103,106 @@ final class ExtendedEvaluationDetails<T> {
   }) : parentEvaluations = List.unmodifiable(parentEvaluations);
 }
 
+/// Builds the compact wire parents from one typed UFC dependency trace.
+///
+/// The UFC itself is schema-validated. This conversion only resolves exposure
+/// cache verdicts and translates typed assignments into the transport shape.
+ExtendedEvaluationDetailsWire dependencyWireFromResolution({
+  required FlagResolutionData resolution,
+  required FlagsEvaluationContext evaluationContext,
+  required ExposureLogger exposureLogger,
+}) => ExtendedEvaluationDetailsWire(
+  parentEvaluations: [
+    for (final dependency in resolution.dependencies)
+      _wireParent(dependency, evaluationContext, exposureLogger),
+  ],
+);
+
+ParentEvaluationDetailsWire _wireParent(
+  ResolvedDependencyEvaluation dependency,
+  FlagsEvaluationContext context,
+  ExposureLogger exposureLogger,
+) {
+  final assignment = dependency.assignment;
+  if (assignment == null) {
+    return ParentEvaluationDetailsWire(
+      flagKey: dependency.flagKey,
+      reason: 'ERROR',
+      errorCode: _decodeErrorCode(dependency.errorCode ?? 'GENERAL'),
+      sanitizedErrorMessage: dependency.errorMessage,
+      doLog: false,
+      isPresentInAssignment: false,
+    );
+  }
+  final valueType = switch (assignment.variationType.wireName) {
+    'boolean' => DatadogFlagValueType.boolean,
+    'string' => DatadogFlagValueType.string,
+    'integer' => DatadogFlagValueType.integer,
+    'float' || 'number' => DatadogFlagValueType.double,
+    _ => DatadogFlagValueType.object,
+  };
+  final serialId = assignment.serialId;
+  final portableSerialId = serialId == null || _isPortableInteger(serialId)
+      ? serialId
+      : null;
+  final provisional = DatadogFlagEvaluationDetails<Object?>(
+    flagKey: dependency.flagKey,
+    value: assignment.variationValue,
+    valueType: valueType,
+    variant: assignment.variationKey,
+    reason: assignment.reason,
+    evaluatedAtMs: 0,
+    telemetryPolicy: const TelemetryPolicy(),
+    allocationKey: assignment.allocationKey,
+    serialId: portableSerialId,
+    doLog: assignment.doLog,
+    isPresentInAssignment: dependency.isPresentInAssignment,
+  );
+  return ParentEvaluationDetailsWire(
+    flagKey: dependency.flagKey,
+    value: assignment.variationValue,
+    valueType: valueType,
+    variant: assignment.variationKey,
+    reason: assignment.reason,
+    allocationKey: assignment.allocationKey,
+    serialId: portableSerialId,
+    doLog: assignment.doLog,
+    isPresentInAssignment: dependency.isPresentInAssignment,
+    exposureCacheHit: exposureLogger.cacheVerdict(
+      details: provisional,
+      evaluationContext: context,
+    ),
+    features: _wireFeatures(assignment.features),
+  );
+}
+
+RoutedFeaturesWire? _wireFeatures(List<SplitFeature> features) {
+  if (features.isEmpty) return null;
+  final publicHook = <int>[];
+  final exposure = <int>[];
+  final evaluation = <int>[];
+  final values = <RoutedFeatureWireEntry>[];
+  for (final feature in features) {
+    final index = values.length;
+    values.add(RoutedFeatureWireEntry(key: feature.key, value: feature.value));
+    if (feature.routesTo(SplitFeatureDestination.hook)) publicHook.add(index);
+    if (feature.routesTo(SplitFeatureDestination.exposure)) {
+      exposure.add(index);
+    }
+    if (feature.routesTo(SplitFeatureDestination.evaluation)) {
+      evaluation.add(index);
+    }
+  }
+  return RoutedFeaturesWire(
+    values: List.unmodifiable(values),
+    publicHook: publicHook.isEmpty ? null : List.unmodifiable(publicHook),
+    exposureEvent: exposure.isEmpty ? null : List.unmodifiable(exposure),
+    evaluationEvent: evaluation.isEmpty ? null : List.unmodifiable(evaluation),
+  );
+}
+
 /// Encodes one compact parent envelope, or returns null when it exceeds the
-/// portable bounds or contains a value that JSON cannot represent.
+/// portable bounds.
 String? encodeExtendedEvaluationDetailsWire(
   ExtendedEvaluationDetailsWire wire,
 ) {
@@ -109,17 +211,13 @@ String? encodeExtendedEvaluationDetailsWire(
       !wire.parentEvaluations.every(_isEncodableParent)) {
     return null;
   }
-  try {
-    final encoded = jsonEncode({
-      'v': wire.version,
-      'p': wire.parentEvaluations.map(_encodeParent).toList(),
-    });
-    return utf8.encode(encoded).length <= maxExtendedEvaluationBytes
-        ? encoded
-        : null;
-  } on JsonUnsupportedObjectError {
-    return null;
-  }
+  final encoded = jsonEncode({
+    'v': wire.version,
+    'p': wire.parentEvaluations.map(_encodeParent).toList(),
+  });
+  return utf8.encode(encoded).length <= maxExtendedEvaluationBytes
+      ? encoded
+      : null;
 }
 
 bool _isEncodableParent(ParentEvaluationDetailsWire parent) =>

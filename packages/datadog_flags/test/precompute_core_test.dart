@@ -50,7 +50,7 @@ void main() {
         expect(
           request.url,
           Uri.parse(
-            'https://preview.ff-cdn.datadoghq.com/precompute-assignments',
+            'https://preview.ff-cdn.datadoghq.com/precompute-assignments?cap_dependent-flags-variant-key=v1',
           ),
         );
         expect(request.headers['Content-Type'], 'application/vnd.api+json');
@@ -102,7 +102,12 @@ void main() {
         );
 
         final request = requests.single;
-        expect(request.url, Uri.parse('https://example.com/precompute'));
+        expect(
+          request.url,
+          Uri.parse(
+            'https://example.com/precompute?cap_dependent-flags-variant-key=v1',
+          ),
+        );
         expect(request.headers['dd-client-token'], 'token');
         expect(request.headers.containsKey('dd-application-id'), isFalse);
         expect(request.headers['x-test-header'], '1');

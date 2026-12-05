@@ -7,6 +7,7 @@ import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
 
 import 'json_value.dart';
+import 'dependency_evaluation.dart';
 import 'flag_key_obfuscation.dart';
 import 'split_features.dart';
 
@@ -51,6 +52,7 @@ enum FlagVariationType {
 @immutable
 final class PrecomputedAssignments {
   final Map<String, FlagAssignment> flags;
+  final Map<String, FlagEvaluationFailure> flagEvaluationErrors;
   final DateTime? createdAt;
   final String? environment;
   final FlagKeyObfuscation? obfuscation;
@@ -61,6 +63,7 @@ final class PrecomputedAssignments {
 
   const PrecomputedAssignments({
     required this.flags,
+    this.flagEvaluationErrors = const {},
     this.createdAt,
     this.environment,
     this.obfuscation,
@@ -86,10 +89,22 @@ final class FlagAssignment {
   final int? serialId;
   @JsonKey(fromJson: SplitFeature.listFromJson, includeToJson: false)
   final List<SplitFeature> features;
+  @JsonKey(fromJson: DependencyEvaluation.listFromJson, includeToJson: false)
+  final List<DependencyEvaluation> dependencyEvaluations;
 
   // Stored assignments omit `features` when there are none.
   @JsonKey(name: 'features', includeIfNull: false, includeToJson: true)
   List<SplitFeature>? get _storedFeatures => features.isEmpty ? null : features;
+
+  @JsonKey(
+    name: 'dependencyEvaluations',
+    includeIfNull: false,
+    includeToJson: true,
+  )
+  List<Map<String, Object?>>? get _storedDependencyEvaluations =>
+      dependencyEvaluations.isEmpty
+      ? null
+      : [for (final dependency in dependencyEvaluations) dependency.toJson()];
 
   const FlagAssignment._({
     required this.allocationKey,
@@ -100,6 +115,7 @@ final class FlagAssignment {
     required this.doLog,
     this.serialId,
     this.features = const [],
+    this.dependencyEvaluations = const [],
   });
 
   factory FlagAssignment.fromJson(Map<String, Object?> json) {
@@ -117,6 +133,7 @@ final class FlagAssignment {
       doLog: assignment.doLog,
       serialId: assignment.serialId,
       features: assignment.features,
+      dependencyEvaluations: assignment.dependencyEvaluations,
     );
   }
 

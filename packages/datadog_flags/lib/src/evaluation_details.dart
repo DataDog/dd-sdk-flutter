@@ -192,7 +192,7 @@ DatadogFlagEvaluationDetails<T> normalizeNativeEvaluationDetails<T>(
   variant: details.variant,
   reason: details.error == null ? details.reason : 'ERROR',
   errorCode: details.error?.openFeatureCode,
-  errorMessage: details.error?.message,
+  errorMessage: details.errorMessage ?? details.error?.message,
   metadata: details.flagMetadata,
   requestedValueType: null,
   dateProvider: dateProvider,
@@ -376,6 +376,7 @@ extension on FlagEvaluationError {
       openfeature.ErrorCode.providerNotReady,
     FlagEvaluationError.flagNotFound => openfeature.ErrorCode.flagNotFound,
     FlagEvaluationError.typeMismatch => openfeature.ErrorCode.typeMismatch,
+    FlagEvaluationError.general => openfeature.ErrorCode.general,
   };
 
   String get message => 'Datadog flag evaluation failed with $code.';
