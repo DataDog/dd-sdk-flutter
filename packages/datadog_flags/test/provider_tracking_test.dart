@@ -30,6 +30,109 @@ final class _TrackedEvaluationHook extends HookAdapter {
   ) => tracked.add(DatadogProvider.isTrackedEvaluation(details));
 }
 
+final class _ValueTypeHook extends HookAdapter {
+  final List<DatadogFlagValueType?> valueTypes;
+
+  _ValueTypeHook(this.valueTypes);
+
+  @override
+  void finallyAfter(
+    HookContext context,
+    FlagEvaluationDetails<Object> details,
+    HookHints hints,
+  ) => valueTypes.add(
+    normalizeOpenFeatureEvaluationDetails(
+      details,
+      requestedValueType: context.flagValueType,
+    ).valueType,
+  );
+}
+
+final class _MetadataReplacingProvider
+    implements
+        FeatureProvider,
+        ProviderHooks,
+        ProviderEventSource,
+        InitializableProvider,
+        ShutdownProvider,
+        ContextReconciliationProvider {
+  final DatadogProvider inner;
+  final String exposurePolicy;
+
+  _MetadataReplacingProvider(this.inner, {this.exposurePolicy = 'FULL'});
+
+  @override
+  ProviderMetadata get metadata => inner.metadata;
+
+  @override
+  List<Hook> get hooks => inner.hooks;
+
+  @override
+  Stream<ProviderEvent> get events => inner.events;
+
+  @override
+  Future<void> initialize(EvaluationContext context, {String? domain}) =>
+      inner.initialize(context, domain: domain);
+
+  @override
+  Future<void> onContextChanged(
+    EvaluationContext previousContext,
+    EvaluationContext newContext,
+  ) => inner.onContextChanged(previousContext, newContext);
+
+  @override
+  Future<void> shutdown() => inner.shutdown();
+
+  ResolutionDetails<T> _replace<T extends Object>(ResolutionDetails<T> value) =>
+      ResolutionDetails(
+        value: value.value,
+        errorCode: value.errorCode,
+        errorMessage: value.errorMessage,
+        reason: value.reason,
+        variant: value.variant,
+        flagMetadata: {
+          ...value.flagMetadata,
+          datadogTelemetryPolicyEvaluationsMetadata: 'FULL',
+          datadogTelemetryPolicyExposuresMetadata: exposurePolicy,
+        },
+      );
+
+  @override
+  ResolutionDetails<bool> resolveBooleanValue(
+    String flagKey,
+    bool defaultValue,
+    EvaluationContext context,
+  ) => _replace(inner.resolveBooleanValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<String> resolveStringValue(
+    String flagKey,
+    String defaultValue,
+    EvaluationContext context,
+  ) => _replace(inner.resolveStringValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<int> resolveIntegerValue(
+    String flagKey,
+    int defaultValue,
+    EvaluationContext context,
+  ) => _replace(inner.resolveIntegerValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<double> resolveDoubleValue(
+    String flagKey,
+    double defaultValue,
+    EvaluationContext context,
+  ) => _replace(inner.resolveDoubleValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<Map<String, Object?>> resolveStructureValue(
+    String flagKey,
+    Map<String, Object?> defaultValue,
+    EvaluationContext context,
+  ) => _replace(inner.resolveStructureValue(flagKey, defaultValue, context));
+}
+
 void main() {
   late OpenFeatureAPI api;
   late List<http.Request> requests;
@@ -68,6 +171,22 @@ void main() {
                   'variationValue': {'layout': 'compact'},
                   'reason': 'TARGETING_MATCH',
                   'doLog': true,
+                },
+                'integer': {
+                  'allocationKey': 'allocation-c',
+                  'variationKey': 'twelve',
+                  'variationType': 'number',
+                  'variationValue': 12,
+                  'reason': 'TARGETING_MATCH',
+                  'doLog': false,
+                },
+                'double': {
+                  'allocationKey': 'allocation-d',
+                  'variationKey': 'twelve',
+                  'variationType': 'number',
+                  'variationValue': 12.0,
+                  'reason': 'TARGETING_MATCH',
+                  'doLog': false,
                 },
               },
             },
@@ -109,7 +228,7 @@ void main() {
   ];
 
   /// Registers [provider] for the peek domain and returns its client.
-  Future<OpenFeatureClient> startPeek(DatadogProvider provider) async {
+  Future<OpenFeatureClient> startPeek(FeatureProvider provider) async {
     await api.setProviderForDomainAndWait(_peekDomain, provider);
     return api.getClient(_peekDomain);
   }
@@ -161,6 +280,23 @@ void main() {
     expect(normalized.telemetryPolicy.exposures, TelemetryDetailLevel.full);
   });
 
+  test('preserves requested numeric types through the hook callback', () async {
+    final valueTypes = <DatadogFlagValueType?>[];
+    final client =
+        await startPeek(DatadogProvider.fromConfiguration(configuration()))
+          ..addHooks([_ValueTypeHook(valueTypes)]);
+
+    expect(client.getIntegerValue('integer', 0), 12);
+    expect(client.getDoubleValue('double', 0), 12.0);
+    expect(client.getDoubleValue('missing-number', 12), 12.0);
+
+    expect(valueTypes, [
+      DatadogFlagValueType.integer,
+      DatadogFlagValueType.double,
+      DatadogFlagValueType.double,
+    ]);
+  });
+
   for (final observeFull in [false, true]) {
     test('propagates observeFullEvaluationData: $observeFull', () async {
       observeFullEvaluationData = observeFull;
@@ -182,6 +318,20 @@ void main() {
             : TelemetryDetailLevel.pseudonymous,
       );
       expect(normalized.telemetryPolicy.exposures, TelemetryDetailLevel.full);
+      await api.shutdown();
+      final event = evaluationEvents().single;
+      expect(
+        event['targeting_key'],
+        observeFull
+            ? 'user-1'
+            : 'sha256_c6c289e49e9c05b2145860387b73bcb18df43fb09a1e4a4a9713c76c88bb541b',
+      );
+      expect(
+        event['context'],
+        observeFull
+            ? containsPair('evaluation', {'plan': 'pro'})
+            : isNot(contains('evaluation')),
+      );
     });
   }
 
@@ -232,6 +382,73 @@ void main() {
       ).telemetryPolicy.evaluations,
       TelemetryDetailLevel.none,
     );
+  });
+
+  test(
+    'provider tracking opt-out cannot be widened by replaced metadata',
+    () async {
+      final provider = _MetadataReplacingProvider(
+        DatadogProvider.fromConfiguration(
+          configuration(),
+          trackEvaluations: false,
+        ),
+      );
+      final client = await startPeek(provider);
+
+      final details = client.getBooleanDetails('flag', false);
+      await api.shutdown();
+
+      expect(details.value, isTrue);
+      expect(
+        details.flagMetadata[datadogTelemetryPolicyEvaluationsMetadata],
+        'FULL',
+      );
+      expect(trackedEvaluations, [false]);
+      expect(evaluationEvents(), isEmpty);
+    },
+  );
+
+  test(
+    'provider exposure opt-out cannot be widened by replaced metadata',
+    () async {
+      final provider = _MetadataReplacingProvider(
+        DatadogProvider.fromConfiguration(
+          configuration(),
+          trackExposures: false,
+        ),
+      );
+      final client = await startPeek(provider);
+
+      final details = client.getBooleanDetails('flag', false);
+      await api.shutdown();
+
+      expect(details.value, isTrue);
+      expect(
+        details.flagMetadata[datadogTelemetryPolicyExposuresMetadata],
+        'FULL',
+      );
+      expect(hookEvaluations.single.isExposure, isFalse);
+      expect(hookEvaluations.single.shouldSend, isFalse);
+      expect(exposureEvents(), isEmpty);
+      expect(evaluationEvents(), hasLength(1));
+    },
+  );
+
+  test('provider tracking preserves a stricter exposure policy', () async {
+    final provider = _MetadataReplacingProvider(
+      DatadogProvider.fromConfiguration(configuration()),
+      exposurePolicy: 'NONE',
+    );
+    final client = await startPeek(provider);
+
+    final details = client.getBooleanDetails('flag', false);
+    await api.shutdown();
+
+    expect(details.value, isTrue);
+    expect(hookEvaluations.single.isExposure, isFalse);
+    expect(hookEvaluations.single.shouldSend, isFalse);
+    expect(exposureEvents(), isEmpty);
+    expect(evaluationEvents(), hasLength(1));
   });
 
   test('both off records nothing and keeps the value', () async {

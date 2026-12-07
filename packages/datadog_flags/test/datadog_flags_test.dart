@@ -434,6 +434,8 @@ void main() {
         'variationType': 'boolean',
         '__dd_allocation_key': 'allocation-a',
         '__dd_do_log': true,
+        '__dd_evaluation_reason': 'TARGETING_MATCH',
+        '__dd_exposure_cache_hit': false,
       });
     },
   );
@@ -1155,17 +1157,22 @@ void main() {
       expect(success['evaluation_count'], 2);
       expect(success['variant'], {'key': 'enabled'});
       expect(success['allocation'], {'key': 'allocation-a'});
-      expect(success['targeting_key'], 'user-123');
-      expect(success['context'], {
-        'evaluation': {'plan': 'pro'},
-        if (isWebFlagsIntake)
+      expect(
+        success['targeting_key'],
+        'sha256_fcdec6df4d44dbc637c7c5b58efface52a7f8a88535423430255be0bb89bedd8',
+      );
+      if (isWebFlagsIntake) {
+        expect(success['context'], {
           'dd': {
             'service': 'shopping-cart',
             'rum': {
               'application': {'id': 'application-id'},
             },
           },
-      });
+        });
+      } else {
+        expect(success.containsKey('context'), isFalse);
+      }
       expect(success.containsKey('runtime_default_used'), isFalse);
 
       final mismatch = _evaluation(
@@ -1189,7 +1196,10 @@ void main() {
       expect(missing['error'], {
         'message': FlagEvaluationError.flagNotFound.code,
       });
-      expect(missing['targeting_key'], 'user-123');
+      expect(
+        missing['targeting_key'],
+        'sha256_fcdec6df4d44dbc637c7c5b58efface52a7f8a88535423430255be0bb89bedd8',
+      );
     },
   );
 
@@ -1233,6 +1243,31 @@ void main() {
     await client.shutdown();
 
     expect(_evaluationRequests(requests), isEmpty);
+  });
+
+  test('does not restart telemetry after shutdown', () async {
+    EvaluationAggregator.maxBatchSize = 1;
+    addTearDown(
+      () => EvaluationAggregator.maxBatchSize =
+          EvaluationAggregator.defaultMaxBatchSize,
+    );
+    final requests = <http.Request>[];
+    final client = await _createClient(
+      requests: requests,
+      response: _assignmentsResponse(),
+      trackExposures: true,
+      trackEvaluations: true,
+    );
+    await client.initialize(
+      const FlagsEvaluationContext(targetingKey: 'user-123'),
+    );
+    await client.shutdown();
+    final requestCount = requests.length;
+
+    client.getBooleanDetails(key: 'after-shutdown', defaultValue: false);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(requests, hasLength(requestCount));
   });
 
   test('sends flag evaluations when max batch size is reached', () async {

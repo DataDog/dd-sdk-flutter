@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 
 import 'assignment.dart';
+import 'evaluation_details.dart';
 import 'evaluation_context.dart';
 import 'flags_runtime.dart';
 import 'intake_request.dart';
@@ -31,6 +32,56 @@ class ExposureLogger {
   final UploadBackoff _backoff = UploadBackoff();
 
   ExposureLogger(this.runtime);
+
+  /// Returns the evaluation-time exposure cache verdict without mutating it.
+  ///
+  /// Null means this evaluation is not an exposure candidate. A false verdict
+  /// is the only value that may later admit an exposure.
+  bool? cacheVerdict({
+    required DatadogFlagEvaluationDetails<Object?> details,
+    required FlagsEvaluationContext evaluationContext,
+  }) {
+    if (!details.doLog ||
+        !details.isPresentInAssignment ||
+        details.allocationKey == null ||
+        details.variant == null) {
+      return null;
+    }
+    final cacheKey = _ExposureCacheKey(
+      targetingKey: evaluationContext.targetingKey,
+      flagKey: details.flagKey,
+    );
+    return _loggedAssignments[cacheKey] ==
+        _ExposureCacheValue.ofDetails(details);
+  }
+
+  /// Admits an evaluation whose immutable evaluation-time verdict was a miss.
+  ///
+  /// This deliberately does not re-read the cache. Concurrent misses may both
+  /// emit, which is preferable to coupling correctness to mutable cache state.
+  void admitExposure({
+    required DatadogFlagEvaluationDetails<Object?> details,
+    required FlagsEvaluationContext evaluationContext,
+  }) {
+    final allocationKey = details.allocationKey;
+    final variant = details.variant;
+    if (!details.doLog ||
+        !details.isPresentInAssignment ||
+        allocationKey == null ||
+        variant == null) {
+      return;
+    }
+    final cacheKey = _ExposureCacheKey(
+      targetingKey: evaluationContext.targetingKey,
+      flagKey: details.flagKey,
+    );
+    _loggedAssignments[cacheKey] = _ExposureCacheValue.ofDetails(details);
+    if (!runtime.configuration.trackExposures) return;
+    _pendingExposures.add(
+      _buildDetailsExposureEvent(details, evaluationContext),
+    );
+    _scheduleFlush();
+  }
 
   /// Records an exposure of [assignment] in the exposure cache and, when
   /// exposure tracking is on, queues it for Datadog.
@@ -201,6 +252,26 @@ class ExposureLogger {
     };
   }
 
+  Map<String, Object?> _buildDetailsExposureEvent(
+    DatadogFlagEvaluationDetails<Object?> details,
+    FlagsEvaluationContext evaluationContext,
+  ) {
+    final subject = {
+      'id': evaluationContext.targetingKey,
+      'attributes': sanitizeJsonValue(evaluationContext.attributes),
+    };
+    final features = details.features?.exposureEvent ?? const {};
+    return {
+      'timestamp': details.evaluatedAtMs,
+      'allocation': {'key': details.allocationKey},
+      'flag': {'key': details.flagKey},
+      'variant': {'key': details.variant},
+      'serial_id': ?details.serialId,
+      'subject': subject,
+      if (features.isNotEmpty) 'features': features,
+    };
+  }
+
   void _restore(
     List<Map<String, Object?>> exposures, {
     required bool reschedule,
@@ -280,6 +351,13 @@ final class _ExposureCacheValue {
         allocationKey: assignment.allocationKey,
         variationKey: assignment.variationKey,
         serialId: assignment.serialId,
+      );
+
+  _ExposureCacheValue.ofDetails(DatadogFlagEvaluationDetails<Object?> details)
+    : this(
+        allocationKey: details.allocationKey!,
+        variationKey: details.variant!,
+        serialId: details.serialId,
       );
 
   @override
