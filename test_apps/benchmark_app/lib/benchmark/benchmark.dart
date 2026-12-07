@@ -11,9 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wonders/benchmark/benchmark_config.dart';
 import 'package:wonders/benchmark/datadog_setup.dart';
 import 'package:wonders/benchmark/runner_channel.dart';
+import 'package:wonders/benchmark/tour/wonderous_tour.dart';
 
-/// Entry point of the benchmark: picks the run, starts the vitals and sets up
-/// the Datadog SDK.
+/// Entry point of the benchmark: picks the run, starts the vitals, sets up
+/// the Datadog SDK and plays the tour.
 class Benchmark {
   const Benchmark._();
 
@@ -33,7 +34,7 @@ class Benchmark {
   }) async {
     final launch = await BenchmarkLaunch.resolve();
     if (launch == null) {
-      // Plain Wonderous: no SDK, no vitals.
+      // Plain Wonderous: no SDK, no vitals, no tour.
       runApp(app(null));
       await bootstrap();
       return;
@@ -65,6 +66,7 @@ class Benchmark {
 
       runApp(app(launch));
       await bootstrap();
+      _startTour();
     });
   }
 
@@ -89,5 +91,18 @@ class Benchmark {
     } catch (e) {
       debugPrint('[Benchmark] Could not start vitals: $e');
     }
+  }
+
+  static void _startTour() {
+    final tour = WonderousTour();
+
+    Timer.periodic(_reportInterval, (_) {
+      BenchmarkRunnerChannel.recordGauges({
+        'flutter.benchmark.tour.laps': tour.laps.toDouble(),
+        'flutter.benchmark.tour.failures': tour.failures.toDouble(),
+      });
+    });
+
+    unawaited(tour.run());
   }
 }

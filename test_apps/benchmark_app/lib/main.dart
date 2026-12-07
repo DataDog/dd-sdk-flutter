@@ -27,9 +27,9 @@ void main() async {
   // Start app
   registerSingletons();
 
-  // Datadog benchmark: selects the run from the launch arguments and sets up
-  // the Datadog SDK. Without launch arguments it runs Wonderous unchanged (no
-  // SDK).
+  // Datadog benchmark: selects the run from the launch arguments, sets up the
+  // Datadog SDK and plays the scripted tour. Without launch arguments it runs
+  // Wonderous unchanged (no SDK, no tour).
   await Benchmark.run(
     app: (launch) => BenchmarkAppRoot(launch: launch, child: WondersApp()),
     bootstrap: () async {
