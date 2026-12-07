@@ -22,6 +22,9 @@ class DdRumWeb extends DdRumPlatform {
   final Map<String, _ResourceStartInfo> _startedResources = {};
   String? _viewLoadingTimeViewId;
 
+  DdRumWeb({@visibleForTesting RumWebPluginImpl? webPlugin})
+    : _webPlugin = webPlugin;
+
   @override
   // Can return this directly, don't need to use a cached version
   String? get cachedSessionId => DD_RUM?.getInternalContext()?.session_id;
@@ -135,8 +138,7 @@ class DdRumWeb extends DdRumPlatform {
     String? errorType,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final fingerprint = attributes.remove(DatadogAttributes.errorFingerprint);
 
@@ -147,7 +149,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -173,8 +175,7 @@ class DdRumWeb extends DdRumPlatform {
     String? errorType,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final fingerprint = attributes.remove(DatadogAttributes.errorFingerprint);
 
@@ -186,7 +187,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -251,8 +252,7 @@ class DdRumWeb extends DdRumPlatform {
     String name,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final id = _uuid.v4();
     final context = attributesToJs(attributes, 'attributes');
@@ -261,7 +261,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawActionEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         action: RumWebRawActionData(
           id: id.toString(),
@@ -408,13 +408,12 @@ class DdRumWeb extends DdRumPlatform {
       _ResourceStopOptions(context: context, resourceKey: key),
     );
 
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
     final id = _uuid.v4();
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -522,10 +521,7 @@ class DdRumWeb extends DdRumPlatform {
     // NOOP - Not supported by the Browser SDK
   }
 
-  JSNumber _toRelativeTime(DateTime time) {
-    return _webPlugin?.getEventRelativeTime(time) ??
-        time.microsecondsSinceEpoch.toJS;
-  }
+  JSNumber _eventTime() => _webPlugin?.getEventRelativeTime() ?? 0.toJS;
 }
 
 class _ResourceStartInfo {
