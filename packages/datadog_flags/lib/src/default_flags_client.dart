@@ -129,7 +129,6 @@ class DefaultDatadogFlagsClient
       key: key,
       defaultValue: defaultValue,
       requestedType: FlagVariationType.object,
-      objectValueTransform: sanitizeJsonValue,
     );
   }
 
@@ -271,7 +270,7 @@ class DefaultDatadogFlagsClient
         variationValue.toDouble(),
       FlagVariationType.object
           when assignmentType == FlagVariationType.object =>
-        objectValueTransform?.call(variationValue) ?? variationValue,
+        (objectValueTransform ?? sanitizeJsonValue)(variationValue),
       _ => _typeMismatch,
     };
 
