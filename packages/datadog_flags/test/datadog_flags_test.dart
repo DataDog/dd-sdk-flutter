@@ -313,6 +313,75 @@ void main() {
   );
 
   test(
+    'object evaluation results do not alias installed assignments',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _assignmentsResponse(),
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final first = client.getObjectDetails(key: 'config', defaultValue: null);
+      final firstValue = first.value! as Map<String, Object?>;
+      (firstValue['labels']! as List<Object?>).add('mutated');
+      firstValue['unsupported'] = DateTime.utc(2026);
+
+      final second = client.getObjectDetails(key: 'config', defaultValue: null);
+      expect(second.value, {
+        'enabled': true,
+        'labels': ['a', 'b'],
+      });
+      expect(identical(first.value, second.value), isFalse);
+      expect(
+        identical(
+          firstValue['labels'],
+          (second.value! as Map<String, Object?>)['labels'],
+        ),
+        isFalse,
+      );
+      expect(() => jsonEncode(second.value), returnsNormally);
+    },
+  );
+
+  test('object results restored from storage remain detached', () async {
+    final store = InMemoryDatadogFlagsStore();
+    final liveClient = await _createClient(
+      requests: [],
+      response: _assignmentsResponse(),
+      store: store,
+    );
+    const context = FlagsEvaluationContext(targetingKey: 'user-123');
+    await liveClient.initialize(context);
+
+    final live = liveClient.getObjectDetails(key: 'config', defaultValue: null);
+    final liveValue = live.value! as Map<String, Object?>;
+    (liveValue['labels']! as List<Object?>).add('mutated');
+    liveValue['unsupported'] = DateTime.utc(2026);
+    await liveClient.shutdown();
+
+    final restoredClient = await _createClient(
+      requests: [],
+      httpClient: MockClient((_) async => http.Response('', 503)),
+      store: store,
+    );
+    await restoredClient.initialize(context);
+
+    final restored = restoredClient.getObjectDetails(
+      key: 'config',
+      defaultValue: null,
+    );
+    expect(restored.reason, 'CACHED');
+    expect(restored.value, {
+      'enabled': true,
+      'labels': ['a', 'b'],
+    });
+    expect(() => jsonEncode(restored.value), returnsNormally);
+  });
+
+  test(
     'reports provider readiness, not-found, and type mismatch details',
     () async {
       final requests = <http.Request>[];
