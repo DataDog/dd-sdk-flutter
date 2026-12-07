@@ -257,6 +257,8 @@ void main() {
     final details = client.getBooleanDetails('plain', false);
 
     expect(details.flagMetadata, {
+      '__dd_eval_timestamp_ms': isA<int>(),
+      '__dd_observe_full_evaluation_data': false,
       'allocationKey': 'allocation-a',
       'doLog': true,
       'variationType': 'boolean',
@@ -615,19 +617,22 @@ void main() {
   );
 
   test('keeps the verdict when recording the exposure throws', () async {
-    var throwOnce = false;
+    var readsUntilThrow = 0;
     final (client, _) = await start(
       trackEvaluations: false,
       dateProvider: () {
-        if (throwOnce) {
-          throwOnce = false;
+        if (readsUntilThrow == 1) {
+          readsUntilThrow = 0;
           throw StateError('clock failed');
         }
+        if (readsUntilThrow > 1) readsUntilThrow -= 1;
         return DateTime.now();
       },
     );
 
-    throwOnce = true;
+    // The first read stamps the evaluation details; the second belongs to the
+    // exposure writer whose failure must not change the captured verdict.
+    readsUntilThrow = 2;
     expect(client.getBooleanValue('plain', false), isTrue);
     client.getBooleanValue('plain', false);
 
@@ -844,6 +849,8 @@ void main() {
       await client.shutdown();
 
       expect(details.flagMetadata, {
+        '__dd_eval_timestamp_ms': isA<int>(),
+        '__dd_observe_full_evaluation_data': false,
         'allocationKey': 'allocation-a',
         'doLog': true,
         'variationType': 'boolean',

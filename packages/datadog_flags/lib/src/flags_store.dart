@@ -52,6 +52,9 @@ class FlagsData {
   /// Canonical selection [flags] were fetched with. Null means every flag.
   final FlagSelection? flagSelection;
 
+  /// Whether full evaluation identity and context may be sent.
+  final bool observeFullEvaluationData;
+
   /// Creates a flag assignment snapshot.
   const FlagsData({
     required this.flags,
@@ -60,6 +63,7 @@ class FlagsData {
     this.obfuscation,
     this.scope,
     this.flagSelection,
+    this.observeFullEvaluationData = false,
   });
 
   /// Creates a flag assignment snapshot from persisted JSON.
@@ -88,6 +92,7 @@ class FlagsData {
       obfuscation: obfuscation,
       scope: json['scope'] as String?,
       flagSelection: flagSelection,
+      observeFullEvaluationData: json['observeFullEvaluationData'] == true,
     );
   }
 
@@ -113,6 +118,7 @@ class FlagsData {
       'context': context.toJson(),
       'date': date.toIso8601String(),
       if (scope != null) 'scope': scope,
+      if (observeFullEvaluationData) 'observeFullEvaluationData': true,
       if (obfuscation != null) ...{
         'obfuscated': true,
         'obfuscation': obfuscation!.toJson(),

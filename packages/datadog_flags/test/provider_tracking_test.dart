@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 import 'package:datadog_flags/datadog_flags.dart';
+import 'package:datadog_flags/datadog_flags_internal.dart';
 import 'package:datadog_flags/src/intake_platform.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,6 +35,7 @@ void main() {
   late List<http.Request> requests;
   late List<ExposureEvaluation> hookEvaluations;
   late List<bool> trackedEvaluations;
+  bool? observeFullEvaluationData;
 
   const datadogConfig = DatadogFlagsConfig(
     clientToken: 'client-token',
@@ -48,6 +50,7 @@ void main() {
         jsonEncode({
           'data': {
             'attributes': {
+              'observeFullEvaluationData': ?observeFullEvaluationData,
               'flags': {
                 'flag': {
                   'allocationKey': 'allocation-a',
@@ -124,6 +127,7 @@ void main() {
     requests = [];
     hookEvaluations = [];
     trackedEvaluations = [];
+    observeFullEvaluationData = null;
     await api.setEvaluationContextAndWait(
       EvaluationContext(targetingKey: 'user-1', attributes: {'plan': 'pro'}),
     );
@@ -149,7 +153,37 @@ void main() {
     expect(hookEvaluations.single.isExposure, isTrue);
     expect(exposureEvents(), hasLength(1));
     expect(evaluationEvents(), hasLength(1));
+    final normalized = normalizeOpenFeatureEvaluationDetails(details);
+    expect(
+      normalized.telemetryPolicy.evaluations,
+      TelemetryDetailLevel.pseudonymous,
+    );
+    expect(normalized.telemetryPolicy.exposures, TelemetryDetailLevel.full);
   });
+
+  for (final observeFull in [false, true]) {
+    test('propagates observeFullEvaluationData: $observeFull', () async {
+      observeFullEvaluationData = observeFull;
+      final client = await startPeek(
+        DatadogProvider.fromConfiguration(configuration()),
+      );
+
+      final details = client.getBooleanDetails('flag', false);
+      final normalized = normalizeOpenFeatureEvaluationDetails(details);
+
+      expect(
+        details.flagMetadata[datadogObserveFullEvaluationDataMetadata],
+        observeFull,
+      );
+      expect(
+        normalized.telemetryPolicy.evaluations,
+        observeFull
+            ? TelemetryDetailLevel.full
+            : TelemetryDetailLevel.pseudonymous,
+      );
+      expect(normalized.telemetryPolicy.exposures, TelemetryDetailLevel.full);
+    });
+  }
 
   test('trackExposures: false sends no exposure and reports none', () async {
     final client = await startPeek(
@@ -166,6 +200,10 @@ void main() {
     expect(evaluation.shouldSend, isFalse);
     expect(exposureEvents(), isEmpty);
     expect(evaluationEvents(), hasLength(1));
+    expect(
+      normalizeOpenFeatureEvaluationDetails(details).telemetryPolicy.exposures,
+      TelemetryDetailLevel.none,
+    );
   });
 
   test('trackEvaluations: false sends no evaluation telemetry', () async {
@@ -188,6 +226,12 @@ void main() {
     expect(hookEvaluations.single.isExposure, isTrue);
     expect(exposureEvents(), hasLength(1));
     expect(evaluationEvents(), isEmpty);
+    expect(
+      normalizeOpenFeatureEvaluationDetails(
+        details,
+      ).telemetryPolicy.evaluations,
+      TelemetryDetailLevel.none,
+    );
   });
 
   test('both off records nothing and keeps the value', () async {

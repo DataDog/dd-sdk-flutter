@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:datadog_flags/datadog_flags.dart';
+import 'package:datadog_flags/datadog_flags_internal.dart';
 import 'package:datadog_flags/src/flags_client.dart';
 import 'package:datadog_flags/src/evaluation_aggregator.dart';
 import 'package:datadog_flags/src/exposure_logger.dart';
@@ -253,6 +254,65 @@ void main() {
   });
 
   test(
+    'normalizes canonical number details to the requested numeric type',
+    () async {
+      final requests = <http.Request>[];
+      final client = await _createClient(
+        requests: requests,
+        response: _assignmentsResponse(
+          additionalFlags: {
+            'number-integer': _assignment(
+              allocationKey: 'allocation-number-integer',
+              variationKey: 'twelve',
+              variationType: 'number',
+              variationValue: 12,
+            ),
+            'number-double': _assignment(
+              allocationKey: 'allocation-number-double',
+              variationKey: 'twelve-point-zero',
+              variationType: 'number',
+              variationValue: 12.0,
+            ),
+          },
+        ),
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final integerDetails = client.getIntegerDetails(
+        key: 'number-integer',
+        defaultValue: 0,
+      );
+      final doubleDetails = client.getDoubleDetails(
+        key: 'number-double',
+        defaultValue: 0,
+      );
+
+      expect(
+        normalizeNativeEvaluationDetails(integerDetails).valueType,
+        DatadogFlagValueType.integer,
+      );
+      expect(doubleDetails.value, 12.0);
+      expect(
+        normalizeNativeEvaluationDetails(doubleDetails).valueType,
+        DatadogFlagValueType.double,
+      );
+
+      final doubleErrorDetails = client.getDoubleDetails(
+        key: 'missing-number',
+        defaultValue: 12.0,
+      );
+      expect(doubleErrorDetails.value, 12.0);
+      expect(doubleErrorDetails.error, FlagEvaluationError.flagNotFound);
+      expect(
+        normalizeNativeEvaluationDetails(doubleErrorDetails).valueType,
+        DatadogFlagValueType.double,
+      );
+    },
+  );
+
+  test(
     'object evaluation results do not alias installed assignments',
     () async {
       final requests = <http.Request>[];
@@ -357,13 +417,18 @@ void main() {
       );
       expect(mismatch.value, 7);
       expect(mismatch.error, FlagEvaluationError.typeMismatch);
-      expect(mismatch.flagMetadata, isEmpty);
+      expect(mismatch.flagMetadata, {
+        '__dd_eval_timestamp_ms': isA<int>(),
+        '__dd_observe_full_evaluation_data': false,
+      });
 
       final success = client.getBooleanDetails(
         key: 'show-paywall',
         defaultValue: false,
       );
       expect(success.flagMetadata, {
+        '__dd_eval_timestamp_ms': isA<int>(),
+        '__dd_observe_full_evaluation_data': false,
         'allocationKey': 'allocation-a',
         'doLog': true,
         'variationType': 'boolean',

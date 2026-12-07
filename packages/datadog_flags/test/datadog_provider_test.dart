@@ -1784,6 +1784,8 @@ void main() {
     expect(details.value, isTrue);
     expect(details.reason, 'TARGETING_MATCH');
     expect(details.flagMetadata, {
+      '__dd_eval_timestamp_ms': isA<int>(),
+      '__dd_observe_full_evaluation_data': false,
       DatadogProvider.allocationKeyMetadata: 'allocation-a',
       '__dd_split_serial_id': 42,
       'doLog': true,
@@ -1800,7 +1802,11 @@ void main() {
     final cached = api.getClient().getBooleanDetails('flag', false);
     expect(cached.value, isTrue);
     expect(cached.reason, 'CACHED');
-    expect(cached.flagMetadata, details.flagMetadata);
+    expect(
+      {...cached.flagMetadata}..remove('__dd_eval_timestamp_ms'),
+      {...details.flagMetadata}..remove('__dd_eval_timestamp_ms'),
+    );
+    expect(cached.flagMetadata['__dd_eval_timestamp_ms'], isA<int>());
     expect(api.getClient().providerStatus, ProviderStatus.stale);
   });
 
@@ -1935,6 +1941,8 @@ void main() {
     expect(boolean.variant, 'enabled');
     expect(boolean.reason, 'TARGETING_MATCH');
     expect(boolean.flagMetadata, {
+      '__dd_eval_timestamp_ms': isA<int>(),
+      '__dd_observe_full_evaluation_data': false,
       DatadogProvider.allocationKeyMetadata: 'allocation-a',
       '__dd_split_serial_id': 42,
       'doLog': true,

@@ -87,6 +87,7 @@ class FlagAssignmentsFetcher {
         createdAt: attributes.createdAt,
         environment: attributes.environment,
         obfuscation: attributes.obfuscation,
+        observeFullEvaluationData: attributes.observeFullEvaluationData,
         flagSelectionIgnoredReason: flagSelection == null
             ? null
             : flagSelectionIgnoredReason(response.headers),

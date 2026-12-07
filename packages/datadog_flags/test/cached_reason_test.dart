@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:datadog_flags/datadog_flags.dart';
+import 'package:datadog_flags/datadog_flags_internal.dart';
 import 'package:datadog_flags/src/flags_store.dart' show flagsDataScope;
 import 'package:datadog_flags/src/intake_platform.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +30,10 @@ void main() {
         expect(details.value, true);
         expect(details.variant, 'on');
         expect(details.reason, 'CACHED');
+        expect(
+          details.flagMetadata[datadogObserveFullEvaluationDataMetadata],
+          isTrue,
+        );
         expect(h.store.data!.toJson(), original);
         expect(
           h.client.getStringDetails(key: 'flag', defaultValue: '').reason,
@@ -51,9 +56,14 @@ void main() {
           ),
         );
         await pending;
+        final refreshed = h.client.getBooleanDetails(
+          key: 'flag',
+          defaultValue: false,
+        );
+        expect(refreshed.reason, reason);
         expect(
-          h.client.getBooleanDetails(key: 'flag', defaultValue: false).reason,
-          reason,
+          refreshed.flagMetadata[datadogObserveFullEvaluationDataMetadata],
+          isFalse,
         );
         expect(h.store.data!.flags['flag']!.reason, reason);
         await h.client.shutdown();
@@ -104,6 +114,10 @@ void main() {
       h.onDate = null;
       expect(details.value, true);
       expect(details.reason, 'CACHED');
+      expect(
+        details.flagMetadata[datadogObserveFullEvaluationDataMetadata],
+        isTrue,
+      );
       expect(
         h.client.getBooleanDetails(key: 'flag', defaultValue: false).error,
         FlagEvaluationError.providerNotReady,
@@ -236,9 +250,14 @@ void main() {
       const FlagsEvaluationContext(targetingKey: 'other'),
     );
     await h.started.future;
+    final details = h.client.getBooleanDetails(
+      key: 'flag',
+      defaultValue: false,
+    );
+    expect(details.reason, isNull);
     expect(
-      h.client.getBooleanDetails(key: 'flag', defaultValue: false).reason,
-      isNull,
+      details.flagMetadata[datadogObserveFullEvaluationDataMetadata],
+      isFalse,
     );
     h.response.complete(http.Response('{}', 500));
     await pending;
@@ -270,6 +289,7 @@ class Harness {
       ),
       'context': storedContext ?? context.toJson(),
       'date': '2026-01-01T00:00:00.000Z',
+      'observeFullEvaluationData': true,
       'flags': {
         'flag': {
           'allocationKey': 'allocation',
