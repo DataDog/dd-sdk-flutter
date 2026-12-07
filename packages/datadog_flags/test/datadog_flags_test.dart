@@ -2094,8 +2094,7 @@ class _MutatingRetainedStore implements DatadogFlagsStore {
   @override
   Future<void> write(String clientName, FlagsData data) async {
     retained = data;
-    final value =
-        data.flags['config']!.variationValue as Map<String, Object?>;
+    final value = data.flags['config']!.variationValue as Map<String, Object?>;
     (value['labels']! as List<Object?>).add('store-mutation');
     value['unsupported'] = DateTime.utc(2026);
   }
