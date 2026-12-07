@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wonders/benchmark/benchmark_config.dart';
 import 'package:wonders/benchmark/datadog_setup.dart';
+import 'package:wonders/benchmark/frame_stats.dart';
 import 'package:wonders/benchmark/runner_channel.dart';
 import 'package:wonders/benchmark/tour/wonderous_tour.dart';
 
@@ -94,10 +95,12 @@ class Benchmark {
   }
 
   static void _startTour() {
+    final frames = FrameStats()..start();
     final tour = WonderousTour();
 
     Timer.periodic(_reportInterval, (_) {
       BenchmarkRunnerChannel.recordGauges({
+        ...frames.drain(),
         'flutter.benchmark.tour.laps': tour.laps.toDouble(),
         'flutter.benchmark.tour.failures': tour.failures.toDouble(),
       });
