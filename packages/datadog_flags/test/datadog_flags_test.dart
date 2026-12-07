@@ -258,31 +258,80 @@ void main() {
       final requests = <http.Request>[];
       final client = await _createClient(
         requests: requests,
-        response: _assignmentsResponse(),
+        response: _assignmentsResponse(
+          additionalFlags: {
+            'nested-config': _assignment(
+              allocationKey: 'allocation-nested',
+              variationKey: 'nested',
+              variationType: 'object',
+              variationValue: {
+                'groups': [
+                  {
+                    'items': [
+                      {'enabled': true},
+                    ],
+                  },
+                ],
+              },
+            ),
+          },
+        ),
       );
       await client.initialize(
         const FlagsEvaluationContext(targetingKey: 'user-123'),
       );
 
-      final first = client.getObjectDetails(key: 'config', defaultValue: null);
+      final first = client.getObjectDetails(
+        key: 'nested-config',
+        defaultValue: null,
+      );
       final firstValue = first.value! as Map<String, Object?>;
-      (firstValue['labels']! as List<Object?>).add('mutated');
+      final firstGroup =
+          (firstValue['groups']! as List<Object?>).single
+              as Map<String, Object?>;
+      final firstItem =
+          (firstGroup['items']! as List<Object?>).single
+              as Map<String, Object?>;
+      firstItem['enabled'] = false;
+      (firstGroup['items']! as List<Object?>).add('mutated');
       firstValue['unsupported'] = DateTime.utc(2026);
 
-      final second = client.getObjectDetails(key: 'config', defaultValue: null);
+      final second = client.getObjectDetails(
+        key: 'nested-config',
+        defaultValue: null,
+      );
       expect(second.value, {
-        'enabled': true,
-        'labels': ['a', 'b'],
+        'groups': [
+          {
+            'items': [
+              {'enabled': true},
+            ],
+          },
+        ],
       });
       expect(identical(first.value, second.value), isFalse);
       expect(
         identical(
-          firstValue['labels'],
-          (second.value! as Map<String, Object?>)['labels'],
+          firstValue['groups'],
+          (second.value! as Map<String, Object?>)['groups'],
         ),
         isFalse,
       );
       expect(() => jsonEncode(second.value), returnsNormally);
+
+      final defaultValue = <String, Object?>{
+        'fallback': [true],
+      };
+      final missing = client.getObjectDetails(
+        key: 'missing-object',
+        defaultValue: defaultValue,
+      );
+      final mismatch = client.getObjectDetails(
+        key: 'show-paywall',
+        defaultValue: defaultValue,
+      );
+      expect(identical(missing.value, defaultValue), isTrue);
+      expect(identical(mismatch.value, defaultValue), isTrue);
     },
   );
 
@@ -319,7 +368,52 @@ void main() {
       'labels': ['a', 'b'],
     });
     expect(() => jsonEncode(restored.value), returnsNormally);
+
+    final restoredValue = restored.value! as Map<String, Object?>;
+    (restoredValue['labels']! as List<Object?>).add('mutated-again');
+    restoredValue['unsupported'] = DateTime.utc(2026);
+    final reevaluated = restoredClient.getObjectDetails(
+      key: 'config',
+      defaultValue: null,
+    );
+    expect(reevaluated.value, {
+      'enabled': true,
+      'labels': ['a', 'b'],
+    });
+    expect(() => jsonEncode(reevaluated.value), returnsNormally);
   });
+
+  test(
+    'custom stores cannot mutate installed assignments through write',
+    () async {
+      final store = _MutatingRetainedStore();
+      final client = await _createClient(
+        requests: [],
+        response: _assignmentsResponse(),
+        store: store,
+      );
+      await client.initialize(
+        const FlagsEvaluationContext(targetingKey: 'user-123'),
+      );
+
+      final details = client.getObjectDetails(
+        key: 'config',
+        defaultValue: null,
+      );
+      expect(details.value, {
+        'enabled': true,
+        'labels': ['a', 'b'],
+      });
+      expect(store.retained, isNotNull);
+      expect(
+        identical(
+          details.value,
+          store.retained!.flags['config']!.variationValue,
+        ),
+        isFalse,
+      );
+    },
+  );
 
   test(
     'reports provider readiness, not-found, and type mismatch details',
@@ -1988,5 +2082,26 @@ class _DelayedWriteStore implements DatadogFlagsStore {
   @override
   Future<void> delete(String clientName) {
     return _delegate.delete(clientName);
+  }
+}
+
+class _MutatingRetainedStore implements DatadogFlagsStore {
+  FlagsData? retained;
+
+  @override
+  Future<FlagsData?> read(String clientName) async => retained;
+
+  @override
+  Future<void> write(String clientName, FlagsData data) async {
+    retained = data;
+    final value =
+        data.flags['config']!.variationValue as Map<String, Object?>;
+    (value['labels']! as List<Object?>).add('store-mutation');
+    value['unsupported'] = DateTime.utc(2026);
+  }
+
+  @override
+  Future<void> delete(String clientName) async {
+    retained = null;
   }
 }

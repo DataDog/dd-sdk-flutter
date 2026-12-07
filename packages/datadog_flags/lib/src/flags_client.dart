@@ -92,6 +92,10 @@ abstract interface class DatadogFlagsClient {
   });
 
   /// Evaluates a JSON-compatible flag and returns details about the result.
+  ///
+  /// Successful composite values are deeply detached from SDK state and are
+  /// owned by the application. On failure, [defaultValue] is returned without
+  /// copying or validation, preserving its identity.
   FlagDetails<Object?> getObjectDetails({
     required String key,
     required Object? defaultValue,
