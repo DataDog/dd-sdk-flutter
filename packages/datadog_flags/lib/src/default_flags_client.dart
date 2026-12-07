@@ -12,6 +12,7 @@ import 'exposure_logger.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
 import 'flags_repository.dart';
+import 'json_value.dart';
 import 'split_features.dart';
 
 class DefaultDatadogFlagsClient
@@ -264,7 +265,7 @@ class DefaultDatadogFlagsClient
         variationValue.toDouble(),
       FlagVariationType.object
           when assignmentType == FlagVariationType.object =>
-        variationValue,
+        sanitizeJsonValue(variationValue),
       _ => _typeMismatch,
     };
 
