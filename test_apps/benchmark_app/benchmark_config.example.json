@@ -1,0 +1,7 @@
+{
+  "DD_CLIENT_TOKEN": "<client token, Mobile - Integration org>",
+  "DD_APPLICATION_ID": "<RUM application ID, Mobile - Integration org>",
+  "DD_API_KEY": "<API key used to submit the benchmark metrics>",
+  "DD_SITE": "us1",
+  "DD_ENV": "benchmarks"
+}

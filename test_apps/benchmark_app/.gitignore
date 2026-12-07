@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Benchmark credentials (see benchmark_config.example.json)
+benchmark_config.json
+# Benchmark build outputs
+/artifacts/
