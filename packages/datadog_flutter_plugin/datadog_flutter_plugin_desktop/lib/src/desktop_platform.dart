@@ -541,6 +541,9 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
   Future<void> flushAndDeinitialize() async {
     final core = _core;
     if (core == null) return;
+    // Feature handles reference the core, so they are destroyed before it.
+    await DdLogsPlatform.instance.deinitialize();
+    await DdRumPlatform.instance.deinitialize();
     _sdk.dd_core_stop(core);
     _sdk.dd_core_destroy(core);
     // The C SDK doesn't call the context receiver after dd_core_stop returns.
