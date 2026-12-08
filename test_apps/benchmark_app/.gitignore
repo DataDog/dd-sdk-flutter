@@ -48,3 +48,5 @@ app.*.map.json
 benchmark_config.json
 # Benchmark build outputs
 /artifacts/
+# Synthetics upload keys (see README)
+synthetics.env
