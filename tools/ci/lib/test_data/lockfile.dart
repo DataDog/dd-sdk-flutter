@@ -1,0 +1,205 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:json_annotation/json_annotation.dart';
+import 'package:path/path.dart' as p;
+
+part 'lockfile.g.dart';
+
+const lockfilesDirectory = 'test_data';
+const lockfileExtension = '.lock.json';
+
+@JsonEnum()
+enum DatasetKind {
+  consumer,
+  producer,
+}
+
+class LockfileException implements Exception {
+  LockfileException(this.path, this.message);
+
+  final String? path;
+  final String message;
+
+  @override
+  String toString() => path == null
+      ? 'Invalid lockfile: $message'
+      : 'Invalid lockfile $path: $message';
+}
+
+/// A dataset of test files stored outside this repository.
+///
+/// Each file is downloaded to [dest], which must be git-ignored, and checked
+/// against its sha256 in [files]. Committing [files] makes PR diffs show
+/// which files changed, and lets `test_data verify` run offline.
+@JsonSerializable(disallowUnrecognizedKeys: true, includeIfNull: false)
+class Lockfile {
+  Lockfile({
+    required this.repo,
+    required this.kind,
+    this.branch,
+    this.commit,
+    this.source,
+    this.prefix,
+    required this.dest,
+    required Map<String, String> files,
+  }) : files = Map.unmodifiable(SplayTreeMap.of(files));
+
+  factory Lockfile.fromJson(Map<String, dynamic> json) =>
+      _$LockfileFromJson(json);
+
+  /// Parses and validates a lockfile.
+  ///
+  /// Throws a [LockfileException] if [source] isn't a valid lockfile.
+  factory Lockfile.parse(String source, {String? path}) {
+    final Lockfile lockfile;
+    try {
+      final json = jsonDecode(source);
+      if (json is! Map<String, dynamic>) {
+        throw LockfileException(path, 'expected a JSON object');
+      }
+      lockfile = Lockfile.fromJson(json);
+    } on LockfileException {
+      rethrow;
+    } on FormatException catch (e) {
+      throw LockfileException(path, 'not valid JSON: ${e.message}');
+    } on BadKeyException catch (e) {
+      throw LockfileException(path, e.message);
+    } on ArgumentError catch (e) {
+      throw LockfileException(path, '${e.message}');
+    } on TypeError catch (e) {
+      throw LockfileException(path, 'unexpected value type: $e');
+    }
+    final error = lockfile.validate();
+    if (error != null) throw LockfileException(path, error);
+    return lockfile;
+  }
+
+  /// Reads and validates the lockfile at [file].
+  factory Lockfile.read(File file) =>
+      Lockfile.parse(file.readAsStringSync(), path: file.path);
+
+  @JsonKey(required: true)
+  final String repo;
+
+  @JsonKey(required: true)
+  final DatasetKind kind;
+
+  /// The branch of [repo] to read.
+  ///
+  /// For producers, the store's branch, which fetching reads at its head.
+  /// For consumers, the branch `test_data update` moves [commit] to; if
+  /// null, the repository's default branch.
+  final String? branch;
+
+  /// For consumers, the pinned commit of [repo].
+  final String? commit;
+
+  /// For consumers, the folder of [repo] holding the files.
+  final String? source;
+
+  /// For producers, the folder of the store holding the files, each at
+  /// `<prefix>/<first hash char>/<sha256>.<extension>`.
+  final String? prefix;
+
+  /// The git-ignored folder, relative to the repository root, that the files
+  /// are copied to.
+  @JsonKey(required: true)
+  final String dest;
+
+  /// The sha256 of each file, by its path relative to [dest] (and, for
+  /// consumers, to [source]). Sorted by path.
+  @JsonKey(required: true)
+  final Map<String, String> files;
+
+  Map<String, dynamic> toJson() => _$LockfileToJson(this);
+
+  String encode() => '${const JsonEncoder.withIndent('  ').convert(this)}\n';
+
+  void write(File file) => file.writeAsStringSync(encode());
+
+  /// Where the file at [path] is stored in a producer's store.
+  String storePath(String path) {
+    final hash = files[path];
+    if (kind != DatasetKind.producer || hash == null) {
+      throw ArgumentError.value(path, 'path', 'not a file of this producer');
+    }
+    final extension = p.posix.extension(path);
+    return '$prefix/${hash[0]}/$hash$extension';
+  }
+
+  String? validate() {
+    if (!_repoPattern.hasMatch(repo)) {
+      return '"repo" must be "owner/name", got "$repo"';
+    }
+    if (_pathError(dest) case final error?) return '"dest" $error';
+    for (final MapEntry(key: path, value: hash) in files.entries) {
+      if (_pathError(path) case final error?) {
+        return '"files" path "$path" $error';
+      }
+      if (!_sha256Pattern.hasMatch(hash)) {
+        return '"files" hash of "$path" must be a lowercase sha256, got "$hash"';
+      }
+    }
+    switch (kind) {
+      case DatasetKind.consumer:
+        if (commit == null || !_commitPattern.hasMatch(commit!)) {
+          return 'consumers need a 40-character lowercase "commit"';
+        }
+        if (source == null) return 'consumers need a "source"';
+        if (source != '' && _pathError(source!) != null) {
+          return '"source" ${_pathError(source!)}';
+        }
+        if (prefix != null) return 'only producers have a "prefix"';
+      case DatasetKind.producer:
+        if (commit != null) {
+          return 'producers don\'t pin a "commit": their store is '
+              'content-addressed, so fetching reads the head of "branch"';
+        }
+        if (source != null) return 'only consumers have a "source"';
+        if (branch == null) return 'producers need the store\'s "branch"';
+        if (prefix == null || _pathError(prefix!) != null) {
+          return 'producers need a "prefix" folder in the store';
+        }
+    }
+    if (branch case final branch? when branch.isEmpty) {
+      return '"branch" can\'t be empty';
+    }
+    return null;
+  }
+
+  static String? _pathError(String path) {
+    if (path.isEmpty) return 'can\'t be empty';
+    if (path.contains(r'\')) return 'must use "/" separators';
+    if (path.startsWith('/')) return 'must be relative';
+    if (path.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
+      return 'must be normalized, without empty, "." or ".." segments';
+    }
+    return null;
+  }
+
+  static final _repoPattern = RegExp(r'^[\w.-]+/[\w.-]+$');
+  static final _commitPattern = RegExp(r'^[0-9a-f]{40}$');
+  static final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+}
+
+/// Reads every lockfile in `<root>/test_data`, by dataset name.
+///
+/// Throws a [LockfileException] on the first invalid one.
+SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {
+  final directory = Directory(p.join(root.path, lockfilesDirectory));
+  final lockfiles = SplayTreeMap<String, Lockfile>();
+  if (!directory.existsSync()) return lockfiles;
+  for (final entity in directory.listSync()) {
+    final name = p.basename(entity.path);
+    if (entity is! File || !name.endsWith(lockfileExtension)) continue;
+    lockfiles[name.substring(0, name.length - lockfileExtension.length)] =
+        Lockfile.read(entity);
+  }
+  return lockfiles;
+}
