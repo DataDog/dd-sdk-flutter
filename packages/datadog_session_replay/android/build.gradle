@@ -6,8 +6,7 @@ version = "1.0-SNAPSHOT"
 
 buildscript {
     ext.kotlin_version = "2.2.20"
-    // Accept the snapshot of the minimum supported Android SDK release in development builds.
-    ext.datadog_min_version = "[3.17.0-SNAPSHOT,3.17.0]"
+    ext.datadog_min_version = "3.17.0"
 
     repositories {
         google()
