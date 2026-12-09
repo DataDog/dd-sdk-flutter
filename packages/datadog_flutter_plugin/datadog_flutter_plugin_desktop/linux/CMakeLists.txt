@@ -11,7 +11,7 @@ set(DD_HTTP_USE_SYSTEM_LIBCURL ON CACHE BOOL "" FORCE)
 include(FetchContent)
 FetchContent_Declare(dd-sdk-cpp
   GIT_REPOSITORY https://github.com/DataDog/dd-sdk-cpp.git
-  GIT_TAG        fd3cbd2891ac5be213c7d58174d61811193211b1)  # 0.10.0
+  GIT_TAG        907586aec25b006d0eae7425ea67ba7739c5bf22)  # 0.11.0
 FetchContent_MakeAvailable(dd-sdk-cpp)
 
 set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
