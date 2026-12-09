@@ -15,10 +15,7 @@ const lockfilesDirectory = 'test_data';
 const lockfileExtension = '.lock.json';
 
 @JsonEnum()
-enum DatasetKind {
-  consumer,
-  producer,
-}
+enum DatasetKind { consumer, producer }
 
 class LockfileException implements Exception {
   LockfileException(this.path, this.message);
