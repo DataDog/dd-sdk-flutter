@@ -9,53 +9,51 @@ import 'package:ci_helpers/test_data/lockfile.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-final _commit = 'a' * 40;
-final _hashA = 'a' * 64;
-final _hashB = 'b' * 64;
-
-Map<String, dynamic> _consumer() => {
-  'repo': 'DataDog/ffe-system-test-data',
-  'kind': 'consumer',
-  'commit': _commit,
-  'source': 'precomputed-assignments',
-  'dest': 'packages/datadog_flags/test/fixtures/precomputed',
-  'files': {'cases/all-types.json': _hashA},
-};
-
-Map<String, dynamic> _producer() => {
-  'repo': 'DataDog/dd-mobile-session-replay-snapshots',
-  'kind': 'producer',
-  'branch': 'snapshots',
-  'prefix': 'flutter',
-  'dest': 'packages/datadog_session_replay/example/golden_test/goldens/png',
-  'files': {'checkboxes.png': _hashA},
-};
-
-Lockfile _parse(Map<String, dynamic> json) => Lockfile.parse(jsonEncode(json));
-
-Matcher _invalid(String message) => throwsA(
-  isA<LockfileException>().having(
-    (e) => e.message,
-    'message',
-    contains(message),
-  ),
-);
-
 void main() {
+  final commit = 'a' * 40;
+  final hashA = 'a' * 64;
+  final hashB = 'b' * 64;
+  final consumer = <String, dynamic>{
+    'repo': 'DataDog/ffe-system-test-data',
+    'kind': 'consumer',
+    'commit': commit,
+    'source': 'precomputed-assignments',
+    'dest': 'packages/datadog_flags/test/fixtures/precomputed',
+    'files': {'cases/all-types.json': hashA},
+  };
+  final producer = <String, dynamic>{
+    'repo': 'DataDog/dd-mobile-session-replay-snapshots',
+    'kind': 'producer',
+    'branch': 'snapshots',
+    'prefix': 'flutter',
+    'dest': 'packages/datadog_session_replay/example/golden_test/goldens/png',
+    'files': {'checkboxes.png': hashA},
+  };
+
+  Lockfile parse(Map<String, dynamic> json) => Lockfile.parse(jsonEncode(json));
+
+  Matcher throwsInvalid(String message) => throwsA(
+    isA<LockfileException>().having(
+      (e) => e.message,
+      'message',
+      contains(message),
+    ),
+  );
+
   group('parse', () {
     test('reads a consumer', () {
-      final lockfile = _parse(_consumer());
+      final lockfile = parse(consumer);
 
       expect(lockfile.kind, DatasetKind.consumer);
       expect(lockfile.repo, 'DataDog/ffe-system-test-data');
-      expect(lockfile.commit, _commit);
+      expect(lockfile.commit, commit);
       expect(lockfile.source, 'precomputed-assignments');
       expect(lockfile.branch, isNull);
-      expect(lockfile.files, {'cases/all-types.json': _hashA});
+      expect(lockfile.files, {'cases/all-types.json': hashA});
     });
 
     test('reads a producer', () {
-      final lockfile = _parse(_producer());
+      final lockfile = parse(producer);
 
       expect(lockfile.kind, DatasetKind.producer);
       expect(lockfile.branch, 'snapshots');
@@ -64,7 +62,7 @@ void main() {
     });
 
     test('allows a consumer to read the root of its repository', () {
-      expect(_parse(_consumer()..['source'] = '').source, '');
+      expect(parse({...consumer, 'source': ''}).source, '');
     });
 
     test('includes the path in errors', () {
@@ -78,94 +76,120 @@ void main() {
       );
     });
 
-    final invalid = <String, (Map<String, dynamic> Function(), String)>{
-      'non-JSON': (() => throw UnimplementedError(), 'not valid JSON'),
-      'a missing key': (() => _consumer()..remove('dest'), 'dest'),
-      'an unknown key': (() => _consumer()..['dset'] = 'x', 'dset'),
-      'an unknown kind': (() => _consumer()..['kind'] = 'mirror', 'mirror'),
-      'a non-string hash': (
-        () => _consumer()..['files'] = {'a.json': 1},
-        'unexpected value type',
-      ),
-      'a repo without owner': (
-        () => _consumer()..['repo'] = 'ffe-system-test-data',
-        '"repo"',
-      ),
-      'an uppercase hash': (
-        () => _consumer()..['files'] = {'a.json': 'A' * 64},
-        'sha256',
-      ),
-      'a sha1 hash': (
-        () => _consumer()..['files'] = {'a.json': 'a' * 40},
-        'sha256',
-      ),
-      'an absolute dest': (() => _consumer()..['dest'] = '/tmp/x', 'relative'),
-      'a dest escaping the repository': (
-        () => _consumer()..['dest'] = 'packages/../../x',
-        'normalized',
-      ),
-      'a backslash path': (
-        () => _consumer()..['files'] = {r'cases\a.json': _hashA},
-        '"/" separators',
-      ),
-      'a path with an empty segment': (
-        () => _consumer()..['files'] = {'cases//a.json': _hashA},
-        'normalized',
-      ),
-      'a consumer without commit': (
-        () => _consumer()..remove('commit'),
-        '"commit"',
-      ),
-      'a consumer with a short commit': (
-        () => _consumer()..['commit'] = 'abc123',
-        '"commit"',
-      ),
-      'a consumer without source': (
-        () => _consumer()..remove('source'),
-        '"source"',
-      ),
-      'a consumer with a prefix': (
-        () => _consumer()..['prefix'] = 'flutter',
-        '"prefix"',
-      ),
-      'a producer pinning a commit': (
-        () => _producer()..['commit'] = _commit,
-        'content-addressed',
-      ),
-      'a producer with a source': (
-        () => _producer()..['source'] = 'x',
-        '"source"',
-      ),
-      'a producer without branch': (
-        () => _producer()..remove('branch'),
-        '"branch"',
-      ),
-      'a producer without prefix': (
-        () => _producer()..remove('prefix'),
-        '"prefix"',
-      ),
-      'an empty branch': (() => _consumer()..['branch'] = '', '"branch"'),
-    };
-    for (final MapEntry(key: name, value: (json, message)) in invalid.entries) {
+    for (final (name, text, message) in [
+      ('non-JSON', '{"repo": ', 'not valid JSON'),
+      ('a JSON array', '[]', 'JSON object'),
+    ]) {
       test('rejects $name', () {
-        if (name == 'non-JSON') {
-          expect(() => Lockfile.parse('{"repo": '), _invalid(message));
-        } else {
-          expect(() => _parse(json()), _invalid(message));
-        }
+        expect(() => Lockfile.parse(text), throwsInvalid(message));
       });
     }
 
-    test('rejects a JSON array', () {
-      expect(() => Lockfile.parse('[]'), _invalid('JSON object'));
-    });
+    for (final (name, json, message) in [
+      ('a missing key', {...consumer}..remove('dest'), 'dest'),
+      ('an unknown key', {...consumer, 'dset': 'x'}, 'dset'),
+      ('an unknown kind', {...consumer, 'kind': 'mirror'}, 'mirror'),
+      (
+        'a non-string hash',
+        {
+          ...consumer,
+          'files': {'a.json': 1},
+        },
+        'unexpected value type',
+      ),
+      (
+        'a repo without owner',
+        {...consumer, 'repo': 'ffe-system-test-data'},
+        '"repo"',
+      ),
+      (
+        'an uppercase hash',
+        {
+          ...consumer,
+          'files': {'a.json': 'A' * 64},
+        },
+        'sha256',
+      ),
+      (
+        'a sha1 hash',
+        {
+          ...consumer,
+          'files': {'a.json': 'a' * 40},
+        },
+        'sha256',
+      ),
+      ('an absolute dest', {...consumer, 'dest': '/tmp/x'}, 'relative'),
+      (
+        'a dest escaping the repository',
+        {...consumer, 'dest': 'packages/../../x'},
+        'normalized',
+      ),
+      (
+        'a backslash path',
+        {
+          ...consumer,
+          'files': {r'cases\a.json': hashA},
+        },
+        '"/" separators',
+      ),
+      (
+        'a path with an empty segment',
+        {
+          ...consumer,
+          'files': {'cases//a.json': hashA},
+        },
+        'normalized',
+      ),
+      (
+        'a consumer without commit',
+        {...consumer}..remove('commit'),
+        '"commit"',
+      ),
+      (
+        'a consumer with a short commit',
+        {...consumer, 'commit': 'abc123'},
+        '"commit"',
+      ),
+      (
+        'a consumer without source',
+        {...consumer}..remove('source'),
+        '"source"',
+      ),
+      (
+        'a consumer with a prefix',
+        {...consumer, 'prefix': 'flutter'},
+        '"prefix"',
+      ),
+      (
+        'a producer pinning a commit',
+        {...producer, 'commit': commit},
+        'content-addressed',
+      ),
+      ('a producer with a source', {...producer, 'source': 'x'}, '"source"'),
+      (
+        'a producer without branch',
+        {...producer}..remove('branch'),
+        '"branch"',
+      ),
+      (
+        'a producer without prefix',
+        {...producer}..remove('prefix'),
+        '"prefix"',
+      ),
+      ('an empty branch', {...consumer, 'branch': ''}, '"branch"'),
+    ]) {
+      test('rejects $name', () {
+        expect(() => parse(json), throwsInvalid(message));
+      });
+    }
   });
 
   group('encode', () {
     test('sorts files and ends with a newline', () {
-      final lockfile = _parse(
-        _producer()..['files'] = {'z.png': _hashB, 'a.png': _hashA},
-      );
+      final lockfile = parse({
+        ...producer,
+        'files': {'z.png': hashB, 'a.png': hashA},
+      });
 
       final text = lockfile.encode();
 
@@ -176,7 +200,7 @@ void main() {
 
     test('writes one file per line and omits unset fields', () {
       expect(
-        _parse(_producer()).encode(),
+        parse(producer).encode(),
         '{\n'
         '  "repo": "DataDog/dd-mobile-session-replay-snapshots",\n'
         '  "kind": "producer",\n'
@@ -184,43 +208,48 @@ void main() {
         '  "prefix": "flutter",\n'
         '  "dest": "packages/datadog_session_replay/example/golden_test/goldens/png",\n'
         '  "files": {\n'
-        '    "checkboxes.png": "$_hashA"\n'
+        '    "checkboxes.png": "$hashA"\n'
         '  }\n'
         '}\n',
       );
     });
 
-    test('round-trips', () {
-      for (final json in [_consumer(), _producer()]) {
-        final text = _parse(json).encode();
+    for (final (name, json) in [
+      ('consumer', consumer),
+      ('producer', producer),
+    ]) {
+      test('round-trips a $name', () {
+        final text = parse(json).encode();
+
         expect(Lockfile.parse(text).encode(), text);
-      }
-    });
+      });
+    }
 
     test('files are unmodifiable', () {
-      expect(
-        () => _parse(_consumer()).files['x'] = _hashA,
-        throwsUnsupportedError,
-      );
+      expect(() => parse(consumer).files['x'] = hashA, throwsUnsupportedError);
     });
   });
 
   group('storePath', () {
     test('is <prefix>/<first hash char>/<sha256>.<extension>', () {
-      final lockfile = _parse(
-        _producer()..['files'] = {'nested/checkboxes.png': _hashB},
-      );
+      final lockfile = parse({
+        ...producer,
+        'files': {'nested/checkboxes.png': hashB},
+      });
 
       expect(
         lockfile.storePath('nested/checkboxes.png'),
-        'flutter/b/$_hashB.png',
+        'flutter/b/$hashB.png',
       );
     });
 
-    test('rejects unknown files and consumers', () {
-      expect(() => _parse(_producer()).storePath('x.png'), throwsArgumentError);
+    test('rejects unknown files', () {
+      expect(() => parse(producer).storePath('x.png'), throwsArgumentError);
+    });
+
+    test('rejects consumers', () {
       expect(
-        () => _parse(_consumer()).storePath('cases/all-types.json'),
+        () => parse(consumer).storePath('cases/all-types.json'),
         throwsArgumentError,
       );
     });
@@ -243,18 +272,18 @@ void main() {
     });
 
     test('reads lockfiles by dataset name, sorted', () {
-      writeLockfile('sr_goldens.lock.json', _producer());
-      writeLockfile('flags_precomputed.lock.json', _consumer());
+      writeLockfile('sr_goldens.lock.json', producer);
+      writeLockfile('flags_precomputed.lock.json', consumer);
       writeLockfile('README.md', {});
 
       final lockfiles = readLockfiles(root);
 
       expect(lockfiles.keys, ['flags_precomputed', 'sr_goldens']);
-      expect(lockfiles['sr_goldens']!.kind, DatasetKind.producer);
+      expect(lockfiles['sr_goldens']?.kind, DatasetKind.producer);
     });
 
     test('fails on an invalid lockfile, naming it', () {
-      writeLockfile('broken.lock.json', _consumer()..remove('commit'));
+      writeLockfile('broken.lock.json', {...consumer}..remove('commit'));
 
       expect(
         () => readLockfiles(root),

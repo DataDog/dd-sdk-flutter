@@ -11,24 +11,24 @@ import 'package:ci_helpers/test_data/verify.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-const _dest = 'example/goldens/png';
-
-Lockfile _lockfile(Map<String, String> files) => Lockfile(
-  repo: 'DataDog/dd-mobile-session-replay-snapshots',
-  kind: DatasetKind.producer,
-  branch: 'snapshots',
-  prefix: 'flutter',
-  dest: _dest,
-  files: files,
-);
-
 void main() {
+  const dest = 'example/goldens/png';
+
+  Lockfile lockfileWith(Map<String, String> files) => Lockfile(
+    repo: 'DataDog/dd-mobile-session-replay-snapshots',
+    kind: DatasetKind.producer,
+    branch: 'snapshots',
+    prefix: 'flutter',
+    dest: dest,
+    files: files,
+  );
+
   late Directory root;
 
   setUp(() => root = Directory.systemTemp.createTempSync('verify_'));
   tearDown(() => root.deleteSync(recursive: true));
 
-  File destFile(String path) => File(p.join(root.path, _dest, path));
+  File destFile(String path) => File(p.join(root.path, dest, path));
 
   String write(String path, String content) {
     destFile(path)
@@ -39,7 +39,7 @@ void main() {
 
   group('verifyDest', () {
     test('is up to date when every file matches', () async {
-      final lockfile = _lockfile({
+      final lockfile = lockfileWith({
         'a.png': write('a.png', 'a'),
         'nested/b.png': write('nested/b.png', 'b'),
       });
@@ -50,11 +50,11 @@ void main() {
     });
 
     test('is up to date for an empty dataset without a dest', () async {
-      expect((await verifyDest(root, _lockfile({}))).isUpToDate, isTrue);
+      expect((await verifyDest(root, lockfileWith({}))).isUpToDate, isTrue);
     });
 
     test('reports missing, changed and extra files', () async {
-      final lockfile = _lockfile({
+      final lockfile = lockfileWith({
         'kept.png': write('kept.png', 'kept'),
         'changed.png': write('changed.png', 'old'),
         'missing.png': sha256OfBytes(utf8.encode('missing')),
@@ -79,10 +79,10 @@ void main() {
     });
 
     test('ignores .DS_Store and empty folders', () async {
-      final lockfile = _lockfile({'a.png': write('a.png', 'a')});
+      final lockfile = lockfileWith({'a.png': write('a.png', 'a')});
       write('.DS_Store', '');
       write('nested/.DS_Store', '');
-      Directory(p.join(root.path, _dest, 'empty')).createSync();
+      Directory(p.join(root.path, dest, 'empty')).createSync();
 
       expect((await verifyDest(root, lockfile)).isUpToDate, isTrue);
     });
@@ -93,7 +93,7 @@ void main() {
       destFile('a.png').deleteSync();
       Link(destFile('a.png').path).createSync(real.path);
 
-      final result = await verifyDest(root, _lockfile({'a.png': hash}));
+      final result = await verifyDest(root, lockfileWith({'a.png': hash}));
 
       expect(result.missing, ['a.png']);
       expect(result.extra, ['a.png']);
@@ -118,30 +118,30 @@ void main() {
     test('accepts an ignored dest that does not exist yet', () async {
       ignore('png/');
 
-      expect(await destError(root, _lockfile({})), isNull);
+      expect(await destError(root, lockfileWith({})), isNull);
     });
 
     test('accepts an ignored dest that exists', () async {
       ignore('png/');
       write('a.png', 'a');
 
-      expect(await destError(root, _lockfile({})), isNull);
+      expect(await destError(root, lockfileWith({})), isNull);
     });
 
     test('rejects a dest that is not ignored', () async {
       expect(
-        await destError(root, _lockfile({})),
+        await destError(root, lockfileWith({})),
         contains('must be git-ignored'),
       );
     });
 
     test('rejects an ignored dest holding tracked files', () async {
       write('a.png', 'a');
-      await git(['add', '$_dest/a.png']);
+      await git(['add', '$dest/a.png']);
       ignore('png/');
 
       expect(
-        await destError(root, _lockfile({})),
+        await destError(root, lockfileWith({})),
         contains('holds tracked files'),
       );
     });
@@ -150,7 +150,7 @@ void main() {
       Directory(p.join(root.path, '.git')).deleteSync(recursive: true);
 
       expect(
-        await destError(root, _lockfile({})),
+        await destError(root, lockfileWith({})),
         startsWith('Couldn\'t list'),
       );
     });

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:json_annotation/json_annotation.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 part 'lockfile.g.dart';
@@ -17,7 +18,7 @@ const lockfileExtension = '.lock.json';
 @JsonEnum()
 enum DatasetKind { consumer, producer }
 
-class LockfileException implements Exception {
+final class LockfileException implements Exception {
   LockfileException(this.path, this.message);
 
   final String? path;
@@ -34,8 +35,9 @@ class LockfileException implements Exception {
 /// Each file is downloaded to [dest], which must be git-ignored, and checked
 /// against its sha256 in [files]. Committing [files] makes PR diffs show
 /// which files changed, and lets `test_data verify` run offline.
+@immutable
 @JsonSerializable(disallowUnrecognizedKeys: true, includeIfNull: false)
-class Lockfile {
+final class Lockfile {
   Lockfile({
     required this.repo,
     required this.kind,
@@ -131,12 +133,13 @@ class Lockfile {
   }
 
   String? validate() {
+    final Lockfile(:commit, :source, :prefix, :branch) = this;
     if (!_repoPattern.hasMatch(repo)) {
       return '"repo" must be "owner/name", got "$repo"';
     }
-    if (_pathError(dest) case final error?) return '"dest" $error';
+    if (dest.pathError case final error?) return '"dest" $error';
     for (final MapEntry(key: path, value: hash) in files.entries) {
-      if (_pathError(path) case final error?) {
+      if (path.pathError case final error?) {
         return '"files" path "$path" $error';
       }
       if (!_sha256Pattern.hasMatch(hash)) {
@@ -145,12 +148,13 @@ class Lockfile {
     }
     switch (kind) {
       case DatasetKind.consumer:
-        if (commit == null || !_commitPattern.hasMatch(commit!)) {
+        if (commit == null || !_commitPattern.hasMatch(commit)) {
           return 'consumers need a 40-character lowercase "commit"';
         }
         if (source == null) return 'consumers need a "source"';
-        if (source != '' && _pathError(source!) != null) {
-          return '"source" ${_pathError(source!)}';
+        // An empty source is the repository's root.
+        if (source.isNotEmpty) {
+          if (source.pathError case final error?) return '"source" $error';
         }
         if (prefix != null) return 'only producers have a "prefix"';
       case DatasetKind.producer:
@@ -160,29 +164,30 @@ class Lockfile {
         }
         if (source != null) return 'only consumers have a "source"';
         if (branch == null) return 'producers need the store\'s "branch"';
-        if (prefix == null || _pathError(prefix!) != null) {
+        if (prefix == null || prefix.pathError != null) {
           return 'producers need a "prefix" folder in the store';
         }
     }
-    if (branch case final branch? when branch.isEmpty) {
-      return '"branch" can\'t be empty';
-    }
-    return null;
-  }
-
-  static String? _pathError(String path) {
-    if (path.isEmpty) return 'can\'t be empty';
-    if (path.contains(r'\')) return 'must use "/" separators';
-    if (path.startsWith('/')) return 'must be relative';
-    if (path.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
-      return 'must be normalized, without empty, "." or ".." segments';
-    }
+    if (branch != null && branch.isEmpty) return '"branch" can\'t be empty';
     return null;
   }
 
   static final _repoPattern = RegExp(r'^[\w.-]+/[\w.-]+$');
   static final _commitPattern = RegExp(r'^[0-9a-f]{40}$');
   static final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+}
+
+extension on String {
+  /// Why this isn't a relative, normalized POSIX path, or null.
+  String? get pathError {
+    if (isEmpty) return 'can\'t be empty';
+    if (contains(r'\')) return 'must use "/" separators';
+    if (startsWith('/')) return 'must be relative';
+    if (split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
+      return 'must be normalized, without empty, "." or ".." segments';
+    }
+    return null;
+  }
 }
 
 /// Reads every lockfile in `<root>/test_data`, by dataset name.

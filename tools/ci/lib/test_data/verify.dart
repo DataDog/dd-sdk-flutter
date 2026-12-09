@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'blob_cache.dart';
@@ -12,7 +13,8 @@ import 'lockfile.dart';
 /// Files that tools add on their own, which don't make a dest stale.
 const ignoredFileNames = {'.DS_Store'};
 
-class VerifyResult {
+@immutable
+final class VerifyResult {
   VerifyResult({
     required this.missing,
     required this.mismatched,

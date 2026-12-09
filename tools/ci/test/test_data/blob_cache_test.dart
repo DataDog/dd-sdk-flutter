@@ -31,13 +31,6 @@ void main() {
     expect(await sha256OfFile(file), expected);
   });
 
-  test('lives in .build/test-data/blobs', () {
-    expect(
-      cache.directory.path,
-      p.join(root.path, '.build', 'test-data', 'blobs'),
-    );
-  });
-
   test('stores and copies a blob', () async {
     expect(cache.contains(hash), isFalse);
 

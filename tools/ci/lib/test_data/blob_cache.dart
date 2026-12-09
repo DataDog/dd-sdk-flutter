@@ -12,7 +12,7 @@ Future<String> sha256OfFile(File file) async =>
 
 String sha256OfBytes(List<int> bytes) => sha256.convert(bytes).toString();
 
-class BlobHashMismatch implements Exception {
+final class BlobHashMismatch implements Exception {
   BlobHashMismatch(this.expected, this.actual);
 
   final String expected;
@@ -24,7 +24,7 @@ class BlobHashMismatch implements Exception {
 
 /// Files by sha256, shared by every dataset, so switching branches or
 /// datasets never downloads the same content twice.
-class BlobCache {
+final class BlobCache {
   BlobCache(this.directory);
 
   /// `<root>/.build/test-data/blobs`
