@@ -346,7 +346,17 @@ class DdRumDesktopPlatform extends DdRumPlatform {
   }
 
   @override
-  Future<void> addFeatureFlagEvaluation(String name, Object value) async {}
+  Future<void> addFeatureFlagEvaluation(String name, Object value) async {
+    final rum = _rum;
+    if (rum == null) return;
+    using((arena) {
+      _sdk.dd_rum_add_feature_flag_evaluation(
+        rum,
+        name.toNativeChar(allocator: arena),
+        buildSingleAttr(value, arena, _sdk),
+      );
+    });
+  }
 
   @override
   Future<void> stopSession() async {
