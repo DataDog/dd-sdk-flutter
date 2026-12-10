@@ -10,12 +10,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThan
 import assertk.assertions.isNull
 import assertk.assertions.isSameAs
-import com.datadog.android.DatadogSite
-import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.context.UserInfo
 import com.datadog.android.api.feature.Feature
-import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.core.InternalSdkCore
 import io.mockk.every
 import io.mockk.mockk
@@ -33,9 +29,8 @@ class CoreContextReaderTest {
     // Holds a read open until the test releases it, standing in for a backed-up context thread.
     private val releaseRead = CountDownLatch(1)
 
-    // Stands in for the context with user and account removed.
-    private val contextWithoutIdentity = mockk<DatadogContext>()
-    private val withoutIdentity: (DatadogContext) -> DatadogContext = { contextWithoutIdentity }
+    // The context returned by the first read in tests that need an earlier context.
+    private val earlierContext = mockk<DatadogContext>()
 
     @AfterEach
     fun afterEach() {
@@ -56,11 +51,11 @@ class CoreContextReaderTest {
         timeoutMs: Long,
         readContext: () -> DatadogContext?
     ): CoreContextReader {
-        return CoreContextReader(coreReading(readContext), timeoutMs, withoutIdentity)
+        return CoreContextReader(coreReading(readContext), timeoutMs)
     }
 
     @Test
-    fun `M return the full context W read() {read finishes in time}`() {
+    fun `M return the fresh context W read() {read finishes in time}`() {
         // Given
         val context = mockk<DatadogContext>()
         val reader = reader(timeoutMs = 1_000) { context }
@@ -91,12 +86,12 @@ class CoreContextReaderTest {
     }
 
     @Test
-    fun `M return the earlier context without identity W read() {later read blocked}`() {
+    fun `M return the earlier context W read() {later read blocked}`() {
         // Given
         val calls = AtomicInteger(0)
         val reader = reader(timeoutMs = 50) {
             if (calls.getAndIncrement() == 0) {
-                mockk<DatadogContext>()
+                earlierContext
             } else {
                 releaseRead.await()
                 mockk<DatadogContext>()
@@ -108,7 +103,7 @@ class CoreContextReaderTest {
         val result = reader.read()
 
         // Then
-        assertThat(result).isSameAs(contextWithoutIdentity)
+        assertThat(result).isSameAs(earlierContext)
     }
 
     @Test
@@ -117,7 +112,7 @@ class CoreContextReaderTest {
         val calls = AtomicInteger(0)
         val reader = reader(timeoutMs = 300) {
             if (calls.getAndIncrement() == 0) {
-                mockk<DatadogContext>()
+                earlierContext
             } else {
                 releaseRead.await()
                 mockk<DatadogContext>()
@@ -132,7 +127,7 @@ class CoreContextReaderTest {
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
 
         // Then
-        assertThat(result).isSameAs(contextWithoutIdentity)
+        assertThat(result).isSameAs(earlierContext)
         assertThat(elapsedMs).isLessThan(150)
     }
 
@@ -154,7 +149,7 @@ class CoreContextReaderTest {
     }
 
     @Test
-    fun `M return the full context W read() {blocked read finished}`() {
+    fun `M return the fresh context W read() {blocked read finished}`() {
         // Given
         val context = mockk<DatadogContext>()
         val reader = reader(timeoutMs = 50) {
@@ -177,11 +172,11 @@ class CoreContextReaderTest {
     }
 
     @Test
-    fun `M return the earlier context without identity W read() {read throws}`() {
+    fun `M return the earlier context W read() {read throws}`() {
         // Given
         val calls = AtomicInteger(0)
         val reader = reader(timeoutMs = 1_000) {
-            if (calls.getAndIncrement() == 0) mockk<DatadogContext>() else error("read failed")
+            if (calls.getAndIncrement() == 0) earlierContext else error("read failed")
         }
         reader.read()
 
@@ -189,7 +184,7 @@ class CoreContextReaderTest {
         val result = reader.read()
 
         // Then
-        assertThat(result).isSameAs(contextWithoutIdentity)
+        assertThat(result).isSameAs(earlierContext)
     }
 
     @Test
@@ -209,14 +204,14 @@ class CoreContextReaderTest {
     }
 
     @Test
-    fun `M return the earlier context without identity W read() {read can't be scheduled}`() {
+    fun `M return the earlier context W read() {read can't be scheduled}`() {
         // Given
         var reject = false
         val core = mockk<InternalSdkCore>()
         every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
-            if (reject) null else executor.submit(Callable<DatadogContext?> { mockk() })
+            if (reject) null else executor.submit(Callable<DatadogContext?> { earlierContext })
         }
-        val reader = CoreContextReader(core, 1_000, withoutIdentity)
+        val reader = CoreContextReader(core, 1_000)
         reader.read()
         reject = true
 
@@ -224,41 +219,6 @@ class CoreContextReaderTest {
         val result = reader.read()
 
         // Then
-        assertThat(result).isSameAs(contextWithoutIdentity)
-    }
-
-    @Test
-    fun `M keep the RUM context and remove user and account W removeUserAndAccount()`() {
-        // Given
-        val rumContext = mapOf<String, Any?>("session_id" to "fake-session-id")
-        val context = DatadogContext(
-            site = DatadogSite.US1,
-            clientToken = "fake-token",
-            service = "fake-service",
-            env = "fake-env",
-            version = "1.0.0",
-            versionCode = 1,
-            variant = "",
-            source = "flutter",
-            sdkVersion = "1.0.0",
-            time = mockk(),
-            processInfo = mockk(),
-            networkInfo = mockk(),
-            deviceInfo = mockk(),
-            userInfo = UserInfo(id = "fake-user-id"),
-            accountInfo = AccountInfo(id = "fake-account-id"),
-            trackingConsent = TrackingConsent.GRANTED,
-            appBuildId = null,
-            remoteConfigurationId = null,
-            featuresContext = mapOf(Feature.RUM_FEATURE_NAME to rumContext)
-        )
-
-        // When
-        val result = CoreContextReader.removeUserAndAccount(context)
-
-        // Then
-        assertThat(result.userInfo.id).isNull()
-        assertThat(result.accountInfo).isNull()
-        assertThat(result.featuresContext).isEqualTo(context.featuresContext)
+        assertThat(result).isSameAs(earlierContext)
     }
 }

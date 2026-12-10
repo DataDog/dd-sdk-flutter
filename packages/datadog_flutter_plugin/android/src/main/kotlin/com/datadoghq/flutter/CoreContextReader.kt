@@ -6,7 +6,6 @@
 package com.datadoghq.flutter
 
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.context.UserInfo
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.InternalSdkCore
 import java.util.concurrent.CancellationException
@@ -23,14 +22,13 @@ import java.util.concurrent.TimeoutException
  * an unbounded wait from the UI thread can exceed the ANR threshold, so this reader waits at
  * most [timeoutMs] for the read.
  *
- * A caller gets the full context only from a read it started and that finished in time.
+ * A caller gets a fresh context only from a read it started and that finished in time.
  * Otherwise it gets the last context read, or `null` if no read has finished yet.
  *
- * The last context read is returned without user and account information. The SDK applies
- * user and account changes (for example `clearUserInfo` on logout) on the same context
- * thread, in order. When a read times out, such a change may still be queued, so the last
- * context read may hold a user or account that has since been cleared or replaced. Sending
- * it would attribute the request to the wrong user. The session ID is kept.
+ * The fallback context can be out of date. The SDK applies changes such as a new session or
+ * `setUserInfo` / `clearUserInfo` on the same context thread, in order, so when a read times
+ * out some of those changes may still be queued, and the fallback may hold the previous
+ * session, user or account.
  *
  * Only one read is pending at a time, so a backed-up context thread doesn't get more reads
  * queued behind it. A caller that arrives while a read is pending gets the fallback without
@@ -38,8 +36,7 @@ import java.util.concurrent.TimeoutException
  */
 internal class CoreContextReader(
     private val core: InternalSdkCore,
-    private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
-    private val withoutIdentity: (DatadogContext) -> DatadogContext = ::removeUserAndAccount
+    private val timeoutMs: Long = DEFAULT_TIMEOUT_MS
 ) {
     private val lock = Any()
 
@@ -67,7 +64,7 @@ internal class CoreContextReader(
         }
     }
 
-    private fun fallbackContext(): DatadogContext? = lastKnownContext?.let(withoutIdentity)
+    private fun fallbackContext(): DatadogContext? = lastKnownContext
 
     // Returns the scheduled read, or `null` if a read is already pending or couldn't be
     // scheduled. Scheduling doesn't block, so holding the lock here is cheap.
@@ -101,8 +98,5 @@ internal class CoreContextReader(
 
     companion object {
         internal const val DEFAULT_TIMEOUT_MS = 100L
-
-        internal fun removeUserAndAccount(context: DatadogContext): DatadogContext =
-            context.copy(userInfo = UserInfo(), accountInfo = null)
     }
 }
