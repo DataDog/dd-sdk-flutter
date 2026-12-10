@@ -123,9 +123,12 @@ class DatadogTrackingHttpClient implements HttpClient {
       bool shouldTrack = _shouldTrackUrl(url);
       if (shouldTrack) {
         try {
-          rumKey = uuid.v1();
+          // Assign rumKey only after the resource starts, so that if tracking
+          // throws, the request goes out untracked.
           final rumHttpMethod = rumMethodFromMethodString(method);
-          rum.startResource(rumKey, rumHttpMethod, url.toString());
+          final key = uuid.v1();
+          rum.startResource(key, rumHttpMethod, url.toString());
+          rumKey = key;
         } catch (e, st) {
           datadogSdk.internalLogger.sendToDatadog(
             '$DatadogTrackingHttpClient encountered an error while attempting'

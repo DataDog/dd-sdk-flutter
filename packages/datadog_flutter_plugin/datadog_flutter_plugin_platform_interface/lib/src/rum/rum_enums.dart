@@ -3,7 +3,17 @@
 // Copyright 2019-2021 Datadog, Inc.
 
 /// HTTP method of the resource
-enum RumHttpMethod { post, get, head, put, delete, patch }
+enum RumHttpMethod {
+  post,
+  get,
+  head,
+  put,
+  delete,
+  patch,
+  trace,
+  options,
+  connect,
+}
 
 /// Describe the type of a RUM Action.
 enum RumActionType { click, tap, scroll, swipe, custom }
