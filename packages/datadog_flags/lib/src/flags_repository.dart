@@ -173,7 +173,17 @@ class FlagsRepository {
     if (_recentAssignments(context, matchingCached) case final recent?) {
       lastLoadError = null;
       _assignmentsWithheld = false;
-      _state = _InstalledFlagsState(data: recent, restoredFromStore: false);
+      _state = _InstalledFlagsState(
+        data: FlagsData(
+          flags: recent.flags,
+          context: recent.context.targetingContext,
+          date: recent.date,
+          obfuscation: recent.obfuscation,
+          scope: recent.scope,
+          flagSelection: recent.flagSelection,
+        ),
+        restoredFromStore: false,
+      );
       _setStatus(DatadogFlagsClientStatus.ready);
       return;
     }
