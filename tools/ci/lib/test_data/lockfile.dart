@@ -122,15 +122,22 @@ final class Lockfile {
 
   void write(File file) => file.writeAsStringSync(encode());
 
-  /// Where the file at [path] is stored in a producer's store.
-  String storePath(String path) {
-    final hash = files[path];
-    if (kind != DatasetKind.producer || hash == null) {
-      throw ArgumentError.value(path, 'path', 'not a file of this producer');
-    }
-    final extension = p.posix.extension(path);
-    return '$prefix/${hash[0]}/$hash$extension';
-  }
+  /// The [repo] commit or branch the files are read at.
+  String get ref => switch (this) {
+    Lockfile(kind: DatasetKind.consumer, :final commit?) => commit,
+    Lockfile(kind: DatasetKind.producer, :final branch?) => branch,
+    _ => throw StateError('Invalid lockfile: ${validate()}'),
+  };
+
+  /// Where the file at [path] is in [repo]: under [source] for consumers,
+  /// and at `<prefix>/<first hash char>/<sha256>.<extension>` for producers.
+  String remotePath(String path) => switch ((this, files[path])) {
+    (_, null) => throw ArgumentError.value(path, 'path', 'not in the lockfile'),
+    (Lockfile(kind: DatasetKind.consumer, source: '' || null), _) => path,
+    (Lockfile(kind: DatasetKind.consumer, :final source), _) => '$source/$path',
+    (Lockfile(kind: DatasetKind.producer, :final prefix), final hash?) =>
+      '$prefix/${hash[0]}/$hash${p.posix.extension(path)}',
+  };
 
   String? validate() {
     final Lockfile(:commit, :source, :prefix, :branch) = this;

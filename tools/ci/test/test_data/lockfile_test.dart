@@ -230,28 +230,48 @@ void main() {
     });
   });
 
-  group('storePath', () {
-    test('is <prefix>/<first hash char>/<sha256>.<extension>', () {
-      final lockfile = parse({
-        ...producer,
-        'files': {'nested/checkboxes.png': hashB},
-      });
+  group('ref', () {
+    test('is the commit of a consumer', () {
+      expect(parse(consumer).ref, commit);
+    });
 
+    test('is the branch of a producer', () {
+      expect(parse(producer).ref, 'snapshots');
+    });
+  });
+
+  group('remotePath', () {
+    test('is under the source of a consumer', () {
       expect(
-        lockfile.storePath('nested/checkboxes.png'),
-        'flutter/b/$hashB.png',
+        parse(consumer).remotePath('cases/all-types.json'),
+        'precomputed-assignments/cases/all-types.json',
       );
     });
 
-    test('rejects unknown files', () {
-      expect(() => parse(producer).storePath('x.png'), throwsArgumentError);
+    test('is the path for a consumer reading the repository root', () {
+      expect(
+        parse({...consumer, 'source': ''}).remotePath('cases/all-types.json'),
+        'cases/all-types.json',
+      );
     });
 
-    test('rejects consumers', () {
-      expect(
-        () => parse(consumer).storePath('cases/all-types.json'),
-        throwsArgumentError,
-      );
+    test(
+      'is <prefix>/<first hash char>/<sha256>.<extension> for a producer',
+      () {
+        final lockfile = parse({
+          ...producer,
+          'files': {'nested/checkboxes.png': hashB},
+        });
+
+        expect(
+          lockfile.remotePath('nested/checkboxes.png'),
+          'flutter/b/$hashB.png',
+        );
+      },
+    );
+
+    test('rejects files not in the lockfile', () {
+      expect(() => parse(producer).remotePath('x.png'), throwsArgumentError);
     });
   });
 
