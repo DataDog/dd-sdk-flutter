@@ -41,7 +41,7 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
         // from the plugin to warn about reinitialization.
         var previousConfiguration: Map<String, Any?>? = null
 
-        // Created once the SDK is initialized or attached to, and cleared when it's stopped.
+        // Created when the SDK is initialized or attached to, and cleared when it's stopped.
         @Volatile
         private var coreContextReader: CoreContextReader? = null
 
@@ -52,10 +52,13 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
          */
         fun getCoreContext(): DatadogContext? = coreContextReader?.read()
 
+        // Creates the reader, or replaces it if the SDK instance has changed since, for example
+        // when a native host stopped and restarted the SDK before attaching again.
         internal fun ensureCoreContextReader() {
-            if (coreContextReader == null && Datadog.isInitialized()) {
-                coreContextReader = (Datadog.getInstance() as? InternalSdkCore)
-                    ?.let { CoreContextReader(it) }
+            if (!Datadog.isInitialized()) return
+            val core = Datadog.getInstance() as? InternalSdkCore ?: return
+            if (coreContextReader?.core !== core) {
+                coreContextReader = CoreContextReader(core)
             }
         }
 

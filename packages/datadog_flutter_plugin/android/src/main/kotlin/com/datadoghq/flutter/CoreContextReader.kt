@@ -35,7 +35,7 @@ import java.util.concurrent.TimeoutException
  * waiting.
  */
 internal class CoreContextReader(
-    private val core: InternalSdkCore,
+    internal val core: InternalSdkCore,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS
 ) {
     private val lock = Any()
