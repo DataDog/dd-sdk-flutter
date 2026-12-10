@@ -54,7 +54,7 @@ class _FakeGithub extends GithubCommandWrapper {
   }) async => tagSha;
 
   @override
-  Future<GHRelease?> getReleaseByTagName(
+  Future<GithubRelease?> getReleaseByTagName(
     Logger logger,
     String repoSlug,
     String tagName,
