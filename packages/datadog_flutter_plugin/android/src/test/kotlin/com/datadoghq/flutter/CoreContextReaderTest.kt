@@ -56,8 +56,7 @@ class CoreContextReaderTest {
         timeoutMs: Long,
         readContext: () -> DatadogContext?
     ): CoreContextReader {
-        val core = coreReading(readContext)
-        return CoreContextReader(timeoutMs, withoutIdentity) { core }
+        return CoreContextReader(coreReading(readContext), timeoutMs, withoutIdentity)
     }
 
     @Test
@@ -217,7 +216,7 @@ class CoreContextReaderTest {
         every { core.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
             if (reject) null else executor.submit(Callable<DatadogContext?> { mockk() })
         }
-        val reader = CoreContextReader(1_000, withoutIdentity) { core }
+        val reader = CoreContextReader(core, 1_000, withoutIdentity)
         reader.read()
         reject = true
 
@@ -226,63 +225,6 @@ class CoreContextReaderTest {
 
         // Then
         assertThat(result).isSameAs(contextWithoutIdentity)
-    }
-
-    @Test
-    fun `M start a new read W read() {SDK instance replaced while a read is pending}`() {
-        // Given
-        val oldCore = coreReading {
-            releaseRead.await()
-            mockk<DatadogContext>()
-        }
-        val newContext = mockk<DatadogContext>()
-        val newCore = coreReading { newContext }
-        var core = oldCore
-        val reader = CoreContextReader(50, withoutIdentity) { core }
-        reader.read()
-
-        // When
-        core = newCore
-        releaseRead.countDown()
-        val result = reader.read()
-
-        // Then
-        assertThat(result).isSameAs(newContext)
-    }
-
-    @Test
-    fun `M not fall back to the old instance's context W read() {SDK instance replaced}`() {
-        // Given
-        val oldCore = coreReading { mockk<DatadogContext>() }
-        val blockedCore = mockk<InternalSdkCore>()
-        every { blockedCore.getDatadogContextFuture(setOf(Feature.RUM_FEATURE_NAME)) } answers {
-            executor.submit(Callable<DatadogContext?> {
-                releaseRead.await()
-                mockk()
-            })
-        }
-        var core = oldCore
-        val reader = CoreContextReader(50, withoutIdentity) { core }
-        reader.read()
-
-        // When
-        core = blockedCore
-        val result = reader.read()
-
-        // Then
-        assertThat(result).isNull()
-    }
-
-    @Test
-    fun `M return null W read() {SDK not initialized}`() {
-        // Given
-        val reader = CoreContextReader(50, withoutIdentity) { null }
-
-        // When
-        val result = reader.read()
-
-        // Then
-        assertThat(result).isNull()
     }
 
     @Test

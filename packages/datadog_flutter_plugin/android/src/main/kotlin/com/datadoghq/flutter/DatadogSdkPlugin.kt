@@ -41,16 +41,27 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
         // from the plugin to warn about reinitialization.
         var previousConfiguration: Map<String, Any?>? = null
 
-        private val coreContextReader = CoreContextReader {
-            Datadog.getInstance() as? InternalSdkCore
-        }
+        // Created once the SDK is initialized or attached to, and cleared when it's stopped.
+        @Volatile
+        private var coreContextReader: CoreContextReader? = null
 
         /**
          * Returns the current Datadog context, waiting at most
-         * [CoreContextReader.DEFAULT_TIMEOUT_MS] for it. Called on the Flutter UI thread, so the
-         * wait is bounded. See [CoreContextReader].
+         * [CoreContextReader.DEFAULT_TIMEOUT_MS] for it, or `null` if the SDK isn't initialized.
+         * Called on the Flutter UI thread, so the wait is bounded. See [CoreContextReader].
          */
-        fun getCoreContext(): DatadogContext? = coreContextReader.read()
+        fun getCoreContext(): DatadogContext? = coreContextReader?.read()
+
+        internal fun ensureCoreContextReader() {
+            if (coreContextReader == null && Datadog.isInitialized()) {
+                coreContextReader = (Datadog.getInstance() as? InternalSdkCore)
+                    ?.let { CoreContextReader(it) }
+            }
+        }
+
+        internal fun clearCoreContextReader() {
+            coreContextReader = null
+        }
     }
 
     data class ConfigurationTelemetryOverrides(
@@ -109,6 +120,7 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
                         // Maybe use DevLogger instead?
                         Log.e(DATADOG_FLUTTER_TAG, MESSAGE_INVALID_REINITIALIZATION)
                     }
+                    ensureCoreContextReader()
                     telemetryOverrides.dartVersion = call.argument<String>("dartVersion")
                     result.success(null)
                 } else {
@@ -117,6 +129,7 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
             }
             "attachToExisting" -> {
                 if (Datadog.isInitialized()) {
+                    ensureCoreContextReader()
                     val attachResult = attachToExisting()
                     result.success(attachResult)
                 } else {
@@ -367,6 +380,7 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
         executor.submit {
             simpleInvokeOn("flushAndShutdownExecutors", Datadog)
             Datadog.stopInstance()
+            clearCoreContextReader()
         }.get()
 
         result.success(null)

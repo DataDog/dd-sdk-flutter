@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Fixes
-
-- On Android, tracing headers no longer block the UI thread while the SDK's context thread is busy. This could cause ANRs. The plugin now waits at most 100 ms for the Datadog context, then uses the last known session without user or account information.
-- Update to Android SDK 3.17.0. For a complete list of changes, see the [Android SDK CHANGELOG](https://github.com/DataDog/dd-sdk-android/blob/HEAD/CHANGELOG.md).
-
 ## 3.7.0
 
 ### Features
