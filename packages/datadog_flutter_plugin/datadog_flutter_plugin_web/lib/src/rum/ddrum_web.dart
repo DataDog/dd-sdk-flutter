@@ -20,6 +20,10 @@ class DdRumWeb extends DdRumPlatform {
   final Uuid _uuid = Uuid();
   RumWebPluginImpl? _webPlugin;
   final Map<String, _ResourceStartInfo> _startedResources = {};
+  String? _viewLoadingTimeViewId;
+
+  DdRumWeb({@visibleForTesting RumWebPluginImpl? webPlugin})
+    : _webPlugin = webPlugin;
 
   @override
   // Can return this directly, don't need to use a cached version
@@ -134,8 +138,7 @@ class DdRumWeb extends DdRumPlatform {
     String? errorType,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final fingerprint = attributes.remove(DatadogAttributes.errorFingerprint);
 
@@ -146,7 +149,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -172,8 +175,7 @@ class DdRumWeb extends DdRumPlatform {
     String? errorType,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final fingerprint = attributes.remove(DatadogAttributes.errorFingerprint);
 
@@ -185,7 +187,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -232,7 +234,15 @@ class DdRumWeb extends DdRumPlatform {
 
   @override
   Future<void> addViewLoadingTime(bool overwrite) async {
-    // NOOP - Not supported by the Browser SDK
+    final rum = DD_RUM;
+    final viewId = rum?.getInternalContext()?.view?.id;
+    if (viewId == null || (!overwrite && viewId == _viewLoadingTimeViewId)) {
+      return;
+    }
+
+    // The Browser SDK always overwrites, so enforce Flutter's per-view behavior.
+    rum!.setViewLoadingTime();
+    _viewLoadingTimeViewId = viewId;
   }
 
   @override
@@ -242,8 +252,7 @@ class DdRumWeb extends DdRumPlatform {
     String name,
     Map<String, dynamic> attributes,
   ) async {
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
 
     final id = _uuid.v4();
     final context = attributesToJs(attributes, 'attributes');
@@ -252,7 +261,7 @@ class DdRumWeb extends DdRumPlatform {
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawActionEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         action: RumWebRawActionData(
           id: id.toString(),
@@ -399,13 +408,12 @@ class DdRumWeb extends DdRumPlatform {
       _ResourceStopOptions(context: context, resourceKey: key),
     );
 
-    final epochTime = timestamp.millisecondsSinceEpoch;
-    final eventTime = _toRelativeTime(timestamp);
+    final eventTime = _eventTime();
     final id = _uuid.v4();
     _webPlugin?.addEvent(
       eventTime,
       RumWebRawErrorEvent(
-        date: epochTime.toJS,
+        date: timestamp.millisecondsSinceEpoch.toJS,
         context: context,
         error: RumWebRawErrorData(
           id: id.toString(),
@@ -513,10 +521,7 @@ class DdRumWeb extends DdRumPlatform {
     // NOOP - Not supported by the Browser SDK
   }
 
-  JSNumber _toRelativeTime(DateTime time) {
-    return _webPlugin?.getEventRelativeTime(time) ??
-        time.microsecondsSinceEpoch.toJS;
-  }
+  JSNumber _eventTime() => _webPlugin?.getEventRelativeTime() ?? 0.toJS;
 }
 
 class _ResourceStartInfo {
@@ -674,6 +679,11 @@ extension type _RumInternalContext._(JSObject _) implements JSObject {
   external String? application_id;
   // ignore: non_constant_identifier_names
   external String? session_id;
+  external _RumViewContext? view;
+}
+
+extension type _RumViewContext._(JSObject _) implements JSObject {
+  external String id;
 }
 
 extension type _OperationOptions._(JSObject _) implements JSObject {
@@ -725,6 +735,7 @@ extension type _DdRum._(JSObject _) implements JSObject {
   external void setViewContextProperty(String property, JSAny? context);
   external void removeViewContextProperty(String property);
   external void addTiming(String name);
+  external void setViewLoadingTime();
   external void addError(JSObject error, JSAny? context);
   external void addAction(String action, JSAny? context);
   external void addFeatureFlagEvaluation(String name, JSAny? value);

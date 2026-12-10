@@ -9,17 +9,30 @@
 #   cd example && flutter build windows
 # Headers land at: example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/
 #
+# The entry points list each public header because dd-sdk-cpp generates its
+# datadog.h umbrella header into the CMake build tree, outside include-c/.
+#
 # include-directives is deliberately a loose glob rather than the entry-point
-# path: an exact prefix silently dropped every declaration from timestamp.h and
-# uuid.h (they are reached via attribute.h, not directly from datadog.h), which
-# removed 12 functions from the generated bindings.
+# paths: an exact prefix silently dropped every declaration from timestamp.h and
+# uuid.h (they are reached via attribute.h), which removed 12 functions from the
+# generated bindings.
 name: DdSdkFfi
 description: 'Auto-generated FFI bindings for the dd-sdk-cpp C API.'
 output: 'lib/src/ffi_bindings.dart'
 
 headers:
   entry-points:
-    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/api.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/attribute.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/core.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/crash_reporting.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/logging.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/network_instrumentation.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/profiling.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/rum.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/timestamp.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/uuid.h'
+    - 'example/build/windows/x64/_deps/dd-sdk-cpp-src/include-c/datadog/version.h'
   include-directives:
     - '**/dd-sdk-cpp-src/include-c/**'
 

@@ -123,8 +123,8 @@ final class DatadogFlagsConfiguration {
   ///
   /// While assignments are younger than this age, initializing again with the
   /// same context does not update them. [DatadogProvider.refresh] always
-  /// requests assignments. After a failed strict context switch, the next
-  /// load always requests assignments.
+  /// requests assignments. After a strict load fails for the current context,
+  /// the next load for that context always requests assignments.
   ///
   /// [DatadogProvider] creates a client for each context change, so it finds
   /// recent assignments only in [store]. Without a store, this option has no
