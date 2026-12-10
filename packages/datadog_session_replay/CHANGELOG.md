@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Update to Android SDK 3.17.0, to match `datadog_flutter_plugin`.
+
 ## 1.0.0-preview.16
 
 ### Fixes

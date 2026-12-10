@@ -10,7 +10,6 @@ import com.datadog.android.Datadog
 import com.datadog.android.DatadogSite
 import com.datadog.android._InternalProxy
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.configuration.BatchProcessingLevel
 import com.datadog.android.core.configuration.Configuration
@@ -42,10 +41,16 @@ class DatadogSdkPlugin : FlutterPlugin, MethodCallHandler {
         // from the plugin to warn about reinitialization.
         var previousConfiguration: Map<String, Any?>? = null
 
-        fun getCoreContext(): DatadogContext? {
-            val sdkCore = Datadog.getInstance() as? InternalSdkCore
-            return sdkCore?.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))
+        private val coreContextReader = CoreContextReader {
+            Datadog.getInstance() as? InternalSdkCore
         }
+
+        /**
+         * Returns the current Datadog context, waiting at most
+         * [CoreContextReader.DEFAULT_TIMEOUT_MS] for it. Called on the Flutter UI thread, so the
+         * wait is bounded. See [CoreContextReader].
+         */
+        fun getCoreContext(): DatadogContext? = coreContextReader.read()
     }
 
     data class ConfigurationTelemetryOverrides(
