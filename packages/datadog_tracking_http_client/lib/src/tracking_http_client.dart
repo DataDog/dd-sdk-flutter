@@ -575,18 +575,27 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
     void Function()? onDone,
     bool? cancelOnError,
   }) {
-    return innerResponse.listen(
-      (List<int> data) {
-        bytesReceived ??= 0;
-        bytesReceived = bytesReceived! + data.length;
-        if (onData == null) {
-          return;
-        }
-        onData.call(data);
-      },
+    // Track the response in a transformer so the resource still finishes when
+    // the subscription's handlers are replaced, as `drain` and `asFuture` do.
+    final trackedResponse =
+        StreamTransformer<List<int>, List<int>>.fromHandlers(
+          handleData: (data, sink) {
+            bytesReceived = (bytesReceived ?? 0) + data.length;
+            sink.add(data);
+          },
+          handleError: (error, stackTrace, sink) {
+            _onError(error, stackTrace);
+            sink.addError(error, stackTrace);
+          },
+          handleDone: (sink) {
+            _onFinish();
+            sink.close();
+          },
+        ).bind(innerResponse);
+    return trackedResponse.listen(
+      onData,
       cancelOnError: cancelOnError,
       onError: (Object e, StackTrace st) {
-        _onError(e, st);
         if (onError == null) {
           return;
         }
@@ -601,12 +610,7 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
           );
         }
       },
-      onDone: () {
-        _onFinish();
-        if (onDone != null) {
-          onDone();
-        }
-      },
+      onDone: onDone,
     );
   }
 

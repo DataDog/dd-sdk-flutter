@@ -346,6 +346,78 @@ void main() {
       );
     });
 
+    test('calls stop resource when response is drained', () async {
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+
+      var request = await client.openUrl('get', url);
+      var capturedKey =
+          verify(
+                () => mockRum.startResource(
+                  captureAny(),
+                  RumHttpMethod.get,
+                  url.toString(),
+                  any(),
+                ),
+              ).captured[0]
+              as String;
+
+      final mockResponse = setupMockClientResponse(404);
+      completer.complete(mockResponse);
+      var response = await request.done;
+      final drained = response.drain<void>();
+      mockResponse.streamController.sink.add([12]);
+      await mockResponse.streamController.close();
+      await drained;
+
+      verify(
+        () => mockRum.stopResource(
+          capturedKey,
+          404,
+          RumResourceType.image,
+          88888,
+          any(),
+        ),
+      );
+    });
+
+    test(
+      'calls stop resource with error when drained response errors',
+      () async {
+        var url = Uri.parse('https://test_url/path');
+        final completer = setupMockRequest(url);
+
+        var request = await client.openUrl('get', url);
+        var capturedKey =
+            verify(
+                  () => mockRum.startResource(
+                    captureAny(),
+                    RumHttpMethod.get,
+                    url.toString(),
+                    any(),
+                  ),
+                ).captured[0]
+                as String;
+
+        final mockResponse = setupMockClientResponse(200);
+        completer.complete(mockResponse);
+        var response = await request.done;
+        final error = Error();
+        final drained = expectLater(response.drain<void>(), throwsA(error));
+        mockResponse.streamController.addError(error);
+        await drained;
+
+        verify(
+          () => mockRum.stopResourceWithErrorInfo(
+            capturedKey,
+            error.toString(),
+            error.runtimeType.toString(),
+            any(),
+          ),
+        );
+      },
+    );
+
     test('sets resource type from headers', () async {
       var url = Uri.parse('https://test_url/path');
       final completer = setupMockRequest(url);
