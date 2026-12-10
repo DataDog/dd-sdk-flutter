@@ -618,24 +618,33 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
   // error will be sent.
   void _onError(Object error, StackTrace? stackTrace) {
     lastError = error;
-    final rum = client.datadogSdk.rum;
-    if (rumKey != null && rum != null) {
-      var attributes = generateDatadogAttributes(
-        tracingContext,
-        rum.traceSampleRate,
-      );
-      client.configuration.clientListener?.responseFinished(
-        resourceKey: rumKey!,
-        response: this,
-        userAttributes: userAttributes,
-        error: lastError,
-      );
-      attributes = _mergeAttributes(attributes, userAttributes);
-      rum.stopResourceWithErrorInfo(
-        rumKey!,
-        lastError.toString(),
-        client.datadogSdk.resolveErrorType(error),
-        attributes,
+    try {
+      final rum = client.datadogSdk.rum;
+      if (rumKey != null && rum != null) {
+        var attributes = generateDatadogAttributes(
+          tracingContext,
+          rum.traceSampleRate,
+        );
+        client.configuration.clientListener?.responseFinished(
+          resourceKey: rumKey!,
+          response: this,
+          userAttributes: userAttributes,
+          error: lastError,
+        );
+        attributes = _mergeAttributes(attributes, userAttributes);
+        rum.stopResourceWithErrorInfo(
+          rumKey!,
+          lastError.toString(),
+          client.datadogSdk.resolveErrorType(error),
+          attributes,
+        );
+      }
+    } catch (e, st) {
+      client.datadogSdk.internalLogger.sendToDatadog(
+        '$DatadogTrackingHttpClient encountered an error while attempting '
+        'to report a resource error: $e',
+        st,
+        e.runtimeType.toString(),
       );
     }
   }
