@@ -693,6 +693,51 @@ void main() {
       },
     );
 
+    for (final (method, rumMethod, openRequest) in [
+      (
+        'get',
+        RumHttpMethod.get,
+        (HttpClient c) => c.get('test_url', 80, '/path'),
+      ),
+      (
+        'head',
+        RumHttpMethod.head,
+        (HttpClient c) => c.head('test_url', 80, '/path'),
+      ),
+      (
+        'patch',
+        RumHttpMethod.patch,
+        (HttpClient c) => c.patch('test_url', 80, '/path'),
+      ),
+      (
+        'post',
+        RumHttpMethod.post,
+        (HttpClient c) => c.post('test_url', 80, '/path'),
+      ),
+      (
+        'put',
+        RumHttpMethod.put,
+        (HttpClient c) => c.put('test_url', 80, '/path'),
+      ),
+      (
+        'delete',
+        RumHttpMethod.delete,
+        (HttpClient c) => c.delete('test_url', 80, '/path'),
+      ),
+    ]) {
+      test('$method opens and tracks a $method request', () async {
+        final url = Uri.parse('http://test_url/path');
+        setupMockRequest(url);
+
+        await openRequest(client);
+
+        verify(() => mockClient.openUrl(method, url));
+        verify(
+          () => mockRum.startResource(any(), rumMethod, url.toString(), any()),
+        );
+      });
+    }
+
     test('error on openUrl stops resource with error', () async {
       const error = SocketException('Mock socket exception');
       when(() => mockClient.openUrl(any(), any())).thenThrow(error);
