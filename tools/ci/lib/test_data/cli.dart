@@ -10,6 +10,7 @@ import 'backend.dart';
 import 'blob_cache.dart';
 import 'fetch.dart';
 import 'lockfile.dart';
+import 'update.dart';
 import 'verify.dart';
 
 typedef BackendFactory = TestDataBackend Function();
@@ -27,11 +28,12 @@ Future<int> runTestData(
   final runner =
       CommandRunner<int>(
           'test_data',
-          'Fetches and verifies the test data that test_data/*.lock.json '
+          'Fetches, verifies, and updates the test data that test_data/*.lock.json '
               'pins outside this repository.',
         )
         ..addCommand(_FetchCommand(root, backend, out))
-        ..addCommand(_VerifyCommand(root, out));
+        ..addCommand(_VerifyCommand(root, out))
+        ..addCommand(_UpdateCommand(root, backend, out));
   try {
     return await runner.run(arguments) ?? 0;
   } on UsageException catch (e) {
@@ -129,5 +131,77 @@ final class _VerifyCommand extends _DatasetCommand {
       }
     }
     return exitCode;
+  }
+}
+
+final class _UpdateCommand extends _DatasetCommand {
+  _UpdateCommand(super.root, this._backend, super.out) {
+    argParser
+      ..addOption(
+        'ref',
+        help:
+            'The upstream branch, tag, or commit to move to. Defaults to the '
+            'lockfile\'s "branch", or the upstream default branch.',
+      )
+      ..addOption(
+        'source',
+        valueHelp: 'checkout',
+        help:
+            'Reads a local checkout of the upstream repository instead, to '
+            'try a branch that isn\'t pushed. Takes one dataset, and --ref '
+            'defaults to the checkout\'s HEAD.',
+      );
+  }
+
+  final BackendFactory _backend;
+
+  @override
+  String get name => 'update';
+
+  @override
+  String get description =>
+      'Moves each consumer dataset to the latest upstream files, and rewrites '
+      'its lockfile if any changed. Prints "changed=true" or "changed=false" '
+      'last.';
+
+  @override
+  Future<int> run() async {
+    final source = argResults?.option('source');
+    final ref = argResults?.option('ref');
+    final named = argResults?.rest.isNotEmpty ?? false;
+    final lockfiles = {
+      for (final MapEntry(key: name, value: lockfile)
+          in selectedLockfiles().entries)
+        if (named || lockfile.kind == DatasetKind.consumer) name: lockfile,
+    };
+    if (source != null && lockfiles.length != 1) {
+      usageException('--source takes exactly one dataset.');
+    }
+    final backend = source == null
+        ? _backend()
+        : GitBackend(urlFor: (_) => Directory(source).absolute.path);
+    final cache = BlobCache.inRepository(root);
+    var changed = false;
+    for (final MapEntry(key: name, value: lockfile) in lockfiles.entries) {
+      final result = await updateConsumer(
+        name,
+        lockfile,
+        root: root,
+        backend: backend,
+        cache: cache,
+        ref: ref ?? (source == null ? null : 'HEAD'),
+      );
+      out.writeln(result.describe(name));
+      if (source != null && result.isChanged) {
+        out.writeln(
+          'Warning: ${result.current.commit} comes from $source. Push it to '
+          '${lockfile.repo} before committing this lockfile, or nobody else '
+          'can fetch it.',
+        );
+      }
+      changed |= result.isChanged;
+    }
+    out.writeln('changed=$changed');
+    return 0;
   }
 }

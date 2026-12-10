@@ -20,6 +20,11 @@ final class BackendException implements Exception {
   String toString() => message;
 }
 
+/// The files of a directory at a commit.
+typedef Snapshot = ({String commit, Map<String, Uint8List> files});
+
+typedef _PathFilter = bool Function(String path);
+
 /// Reads files from a GitHub repository.
 abstract interface class TestDataBackend {
   /// Reads [paths] of [repo] (`owner/name`) at [ref], a commit or branch.
@@ -30,6 +35,10 @@ abstract interface class TestDataBackend {
     String ref,
     Set<String> paths,
   );
+
+  /// Reads every file under [directory] of [repo] at [ref], by its path
+  /// relative to [directory], with the commit [ref] points to.
+  Future<Snapshot> readDirectory(String repo, String ref, String directory);
 }
 
 /// Picks the backend for this environment: the GitHub API when `GH_TOKEN` is
@@ -41,6 +50,15 @@ TestDataBackend backendFromEnvironment({Map<String, String>? environment}) {
       ? GitHubTarballBackend(token: token)
       : GitBackend();
   return RetryingBackend(backend);
+}
+
+extension on String {
+  /// This path relative to [directory], or null if it isn't under it.
+  String? relativeTo(String directory) => directory.isEmpty
+      ? this
+      : startsWith('$directory/')
+      ? substring(directory.length + 1)
+      : null;
 }
 
 /// Downloads [ref]'s tarball with the GitHub API.
@@ -55,33 +73,75 @@ final class GitHubTarballBackend implements TestDataBackend {
   final Duration timeout;
   final http.Client _client;
 
+  Map<String, String> get _headers => {
+    'Authorization': 'Bearer $token',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+
   @override
   Future<Map<String, Uint8List>> readFiles(
     String repo,
     String ref,
     Set<String> paths,
-  ) => _readFiles(repo, ref, paths).timeout(
-    timeout,
-    onTimeout: () => throw BackendException(
-      'Downloading $repo at $ref took more than ${timeout.inSeconds}s',
-    ),
-  );
+  ) async => (await _read(repo, ref, paths.contains)).files;
 
-  Future<Map<String, Uint8List>> _readFiles(
+  @override
+  Future<Snapshot> readDirectory(
     String repo,
     String ref,
-    Set<String> paths,
+    String directory,
   ) async {
-    final request =
-        http.Request(
-            'GET',
-            Uri.https('api.github.com', '/repos/$repo/tarball/$ref'),
-          )
-          ..headers.addAll({
-            'Authorization': 'Bearer $token',
-            'Accept': 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-          });
+    final (:commit, :files) = await _read(
+      repo,
+      ref,
+      (path) => path.relativeTo(directory) != null,
+    );
+    return (
+      commit: commit,
+      files: {
+        for (final MapEntry(key: path, value: bytes) in files.entries)
+          ?path.relativeTo(directory): bytes,
+      },
+    );
+  }
+
+  Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) =>
+      _withTimeout(repo, ref, () async {
+        final commit = await _resolve(repo, ref);
+        return (commit: commit, files: await _download(repo, commit, wanted));
+      }());
+
+  Future<T> _withTimeout<T>(String repo, String ref, Future<T> future) =>
+      future.timeout(
+        timeout,
+        onTimeout: () => throw BackendException(
+          'Downloading $repo at $ref took more than ${timeout.inSeconds}s',
+        ),
+      );
+
+  Future<String> _resolve(String repo, String ref) async {
+    final response = await _client.get(
+      Uri.https('api.github.com', '/repos/$repo/commits/$ref'),
+      headers: {..._headers, 'Accept': 'application/vnd.github.sha'},
+    );
+    if (response.statusCode != 200) {
+      throw BackendException(
+        'Resolving $ref in $repo failed with HTTP ${response.statusCode}: '
+        '${response.body.length > 200 ? response.body.substring(0, 200) : response.body}',
+      );
+    }
+    return response.body.trim();
+  }
+
+  Future<Map<String, Uint8List>> _download(
+    String repo,
+    String ref,
+    _PathFilter wanted,
+  ) async {
+    final request = http.Request(
+      'GET',
+      Uri.https('api.github.com', '/repos/$repo/tarball/$ref'),
+    )..headers.addAll({..._headers, 'Accept': 'application/vnd.github+json'});
     final response = await _client.send(request);
     if (response.statusCode != 200) {
       final body = await response.stream.bytesToString();
@@ -102,7 +162,7 @@ final class GitHubTarballBackend implements TestDataBackend {
         final separator = entry.name.indexOf('/');
         if (separator < 0) continue;
         final path = entry.name.substring(separator + 1);
-        if (!paths.contains(path)) continue;
+        if (!wanted(path)) continue;
         final builder = BytesBuilder();
         await entry.contents.forEach(builder.add);
         files[path] = builder.takeBytes();
@@ -130,7 +190,29 @@ final class GitBackend implements TestDataBackend {
     String repo,
     String ref,
     Set<String> paths,
+  ) async => (await _read(repo, ref, paths.contains)).files;
+
+  @override
+  Future<Snapshot> readDirectory(
+    String repo,
+    String ref,
+    String directory,
   ) async {
+    final (:commit, :files) = await _read(
+      repo,
+      ref,
+      (path) => path.relativeTo(directory) != null,
+    );
+    return (
+      commit: commit,
+      files: {
+        for (final MapEntry(key: path, value: bytes) in files.entries)
+          ?path.relativeTo(directory): bytes,
+      },
+    );
+  }
+
+  Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) async {
     final directory = Directory.systemTemp.createTempSync('test_data_git_');
     try {
       Future<String> git(List<String> arguments, {String? stdin}) =>
@@ -146,14 +228,15 @@ final class GitBackend implements TestDataBackend {
         'origin',
         ref,
       ]);
-      final existing = (await git([
-        'ls-tree',
-        '-r',
-        '-z',
-        '--name-only',
-        'FETCH_HEAD',
-      ])).split('\x00').where(paths.contains).toList();
-      if (existing.isEmpty) return {};
+      final commit = (await git(['rev-parse', 'FETCH_HEAD'])).trim();
+      final existing =
+          (await git(['ls-tree', '-r', '-z', '--name-only', 'FETCH_HEAD']))
+              .split('\x00')
+              .where((path) => path.isNotEmpty && wanted(path))
+              .toList();
+      if (existing.isEmpty) {
+        return (commit: commit, files: <String, Uint8List>{});
+      }
       await git([
         '--literal-pathspecs',
         'checkout',
@@ -161,12 +244,15 @@ final class GitBackend implements TestDataBackend {
         '--pathspec-from-file=-',
         '--pathspec-file-nul',
       ], stdin: existing.join('\x00'));
-      return {
-        for (final path in existing)
-          path: File(
-            p.joinAll([directory.path, ...p.posix.split(path)]),
-          ).readAsBytesSync(),
-      };
+      return (
+        commit: commit,
+        files: {
+          for (final path in existing)
+            path: File(
+              p.joinAll([directory.path, ...p.posix.split(path)]),
+            ).readAsBytesSync(),
+        },
+      );
     } finally {
       directory.deleteSync(recursive: true);
     }
@@ -225,11 +311,21 @@ final class RetryingBackend implements TestDataBackend {
     String repo,
     String ref,
     Set<String> paths,
+  ) => _retry(repo, ref, () => backend.readFiles(repo, ref, paths));
+
+  @override
+  Future<Snapshot> readDirectory(String repo, String ref, String directory) =>
+      _retry(repo, ref, () => backend.readDirectory(repo, ref, directory));
+
+  Future<T> _retry<T>(
+    String repo,
+    String ref,
+    Future<T> Function() read,
   ) async {
     Exception? error;
     for (var attempt = 1; attempt <= attempts; attempt++) {
       try {
-        return await backend.readFiles(repo, ref, paths);
+        return await read();
       } on Exception catch (e) {
         error = e;
         if (attempt < attempts) {

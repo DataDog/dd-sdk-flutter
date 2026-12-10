@@ -122,6 +122,17 @@ final class Lockfile {
 
   void write(File file) => file.writeAsStringSync(encode());
 
+  Lockfile copyWith({String? commit, Map<String, String>? files}) => Lockfile(
+    repo: repo,
+    kind: kind,
+    branch: branch,
+    commit: commit ?? this.commit,
+    source: source,
+    prefix: prefix,
+    dest: dest,
+    files: files ?? this.files,
+  );
+
   /// The [repo] commit or branch the files are read at.
   String get ref => switch (this) {
     Lockfile(kind: DatasetKind.consumer, :final commit?) => commit,
@@ -196,6 +207,10 @@ extension on String {
     return null;
   }
 }
+
+/// The lockfile of the dataset [name]: `<root>/test_data/<name>.lock.json`.
+File lockfileOf(Directory root, String name) =>
+    File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'));
 
 /// Reads every lockfile in `<root>/test_data`, by dataset name.
 ///

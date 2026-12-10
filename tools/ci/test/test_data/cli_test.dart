@@ -139,4 +139,102 @@ void main() {
 
     expect(out.toString(), isEmpty);
   });
+
+  group('update', () {
+    final newCommit = 'd' * 40;
+
+    void serveDirectory(Map<String, String> contents) {
+      when(() => backend.readDirectory(any(), any(), any())).thenAnswer(
+        (_) async => (
+          commit: newCommit,
+          files: contents.map(
+            (path, content) =>
+                MapEntry(path, Uint8List.fromList(utf8.encode(content))),
+          ),
+        ),
+      );
+    }
+
+    void writeProducer() => Lockfile(
+      repo: 'DataDog/dd-mobile-session-replay-snapshots',
+      kind: DatasetKind.producer,
+      branch: 'snapshots',
+      prefix: 'flutter',
+      dest: 'data/goldens',
+      files: const {},
+    ).write(lockfileOf(root, 'goldens')..createSync(recursive: true));
+
+    test('updates every consumer and reports a change', () async {
+      writeLockfile('flags', 'a.json');
+      writeProducer();
+      serveDirectory({'a.json': 'a.json', 'b.json': 'b.json'});
+
+      expect(await run(['update']), 0);
+
+      expect(out.toString(), contains('flags: ccccccc -> ddddddd'));
+      expect(out.toString(), endsWith('changed=true\n'));
+      expect(Lockfile.read(lockfileOf(root, 'flags')).commit, newCommit);
+      verify(() => backend.readDirectory(any(), any(), any())).called(1);
+    });
+
+    test('reports no change when upstream files are the same', () async {
+      writeLockfile('flags', 'a.json');
+      serveDirectory({'a.json': 'a.json'});
+
+      expect(await run(['update']), 0);
+
+      expect(out.toString(), endsWith('changed=false\n'));
+    });
+
+    test('passes --ref', () async {
+      writeLockfile('flags', 'a.json');
+      serveDirectory({'a.json': 'a.json'});
+
+      expect(await run(['update', '--ref', 'v2']), 0);
+
+      verify(() => backend.readDirectory(any(), 'v2', 'flags')).called(1);
+    });
+
+    test('reads a local checkout with --source', () async {
+      writeLockfile('flags', 'a.json');
+      final checkout = Directory(p.join(root.path, 'checkout'))..createSync();
+      File(p.join(checkout.path, 'flags', 'a.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('unpushed');
+      Future<String> git(List<String> arguments) async =>
+          '${(await Process.run('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...arguments], workingDirectory: checkout.path)).stdout}'
+              .trim();
+      await git(['init', '-q']);
+      await git(['add', '-A']);
+      await git(['commit', '-q', '-m', 'unpushed']);
+      final head = await git(['rev-parse', 'HEAD']);
+
+      expect(await run(['update', 'flags', '--source', checkout.path]), 0);
+
+      final lockfile = Lockfile.read(lockfileOf(root, 'flags'));
+      expect(lockfile.commit, head);
+      expect(lockfile.files, {
+        'a.json': sha256OfBytes(utf8.encode('unpushed')),
+      });
+      expect(out.toString(), contains('Warning: $head comes from'));
+      verifyNever(() => backend.readDirectory(any(), any(), any()));
+    });
+
+    test('--source takes exactly one dataset', () async {
+      writeLockfile('flags', 'a.json');
+      writeLockfile('other', 'b.json');
+
+      expect(await run(['update', '--source', root.path]), 64);
+
+      expect(err.toString(), contains('--source takes exactly one dataset'));
+    });
+
+    test('fails on a named producer', () async {
+      writeProducer();
+
+      expect(await run(['update', 'goldens']), 1);
+
+      expect(err.toString(), contains('goldens is a producer'));
+    });
+  });
 }

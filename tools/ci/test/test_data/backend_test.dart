@@ -46,51 +46,68 @@ void main() {
       files.map((path, bytes) => MapEntry(path, utf8.decode(bytes)));
 
   group('GitHubTarballBackend', () {
-    test('reads the requested files from the tarball', () async {
-      late http.BaseRequest request;
-      final tarball = await gzippedTar({
-        'flutter/a/a.png': 'a',
-        'flutter/b/b.png': 'b',
-        'ios/0/0.png': 'ios',
-      });
-      final backend = GitHubTarballBackend(
-        token: 'secret',
-        client: MockClient((r) async {
-          request = r;
-          return http.Response.bytes(tarball, 200);
-        }),
-      );
+    final sha = 'd' * 40;
+    late List<http.BaseRequest> requests;
 
-      final files = await backend.readFiles(repo, 'snapshots', {
-        'flutter/a/a.png',
-        'flutter/c/missing.png',
-      });
+    setUp(() => requests = []);
 
-      expect(decode(files), {'flutter/a/a.png': 'a'});
-      expect(
-        request.url,
-        Uri.parse('https://api.github.com/repos/$repo/tarball/snapshots'),
-      );
-      expect(request.headers['Authorization'], 'Bearer secret');
-    });
+    /// Resolves every ref to [sha], and serves [tarball] in small chunks, like
+    /// a real response, so the tar reader reuses its buffers.
+    MockClient gitHub(List<int> tarball, {int tarballStatus = 200}) =>
+        MockClient.streaming((request, _) async {
+          requests.add(request);
+          if (request.url.path.contains('/commits/')) {
+            return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
+          }
+          return http.StreamedResponse(
+            Stream.fromIterable([
+              for (var i = 0; i < tarball.length; i += 1024)
+                tarball.sublist(i, (i + 1024).clamp(0, tarball.length)),
+            ]),
+            tarballStatus,
+          );
+        });
+
+    test(
+      'reads the requested files at the commit their ref resolves to',
+      () async {
+        final backend = GitHubTarballBackend(
+          token: 'secret',
+          client: gitHub(
+            await gzippedTar({
+              'flutter/a/a.png': 'a',
+              'flutter/b/b.png': 'b',
+              'ios/0/0.png': 'ios',
+            }),
+          ),
+        );
+
+        final files = await backend.readFiles(repo, 'snapshots', {
+          'flutter/a/a.png',
+          'flutter/c/missing.png',
+        });
+
+        expect(decode(files), {'flutter/a/a.png': 'a'});
+        expect(requests.map((r) => r.url.path), [
+          '/repos/$repo/commits/snapshots',
+          '/repos/$repo/tarball/$sha',
+        ]);
+        expect(
+          requests.map((r) => r.headers['Authorization']),
+          everyElement('Bearer secret'),
+        );
+      },
+    );
 
     test('keeps files spanning many chunks intact', () async {
       var seed = 1;
       final large = String.fromCharCodes(
         List.generate(2 << 20, (_) => 97 + (seed = seed * 31 % 1000003) % 26),
       );
-      final tarball = await gzippedTar({'large.png': large, 'after.png': 'x'});
       final backend = GitHubTarballBackend(
         token: 'secret',
-        // Small chunks, like a real response, so the reader reuses buffers.
-        client: MockClient.streaming(
-          (_, _) async => http.StreamedResponse(
-            Stream.fromIterable([
-              for (var i = 0; i < tarball.length; i += 1024)
-                tarball.sublist(i, (i + 1024).clamp(0, tarball.length)),
-            ]),
-            200,
-          ),
+        client: gitHub(
+          await gzippedTar({'large.png': large, 'after.png': 'x'}),
         ),
       );
 
@@ -102,10 +119,47 @@ void main() {
       expect(decode(files), {'large.png': large, 'after.png': 'x'});
     });
 
-    test('fails on an HTTP error', () async {
+    test('reads a directory, with the commit its ref resolves to', () async {
       final backend = GitHubTarballBackend(
         token: 'secret',
-        client: MockClient((_) async => http.Response('Not Found', 404)),
+        client: gitHub(
+          await gzippedTar({
+            'cases/a.json': 'a',
+            'cases/nested/b.json': 'b',
+            'casesque/c.json': 'c',
+            'README.md': 'readme',
+          }),
+        ),
+      );
+
+      final snapshot = await backend.readDirectory(repo, 'HEAD', 'cases');
+
+      expect(snapshot.commit, sha);
+      expect(decode(snapshot.files), {'a.json': 'a', 'nested/b.json': 'b'});
+    });
+
+    test('fails to resolve an unknown ref', () async {
+      final backend = GitHubTarballBackend(
+        token: 'secret',
+        client: MockClient((_) async => http.Response('No commit', 422)),
+      );
+
+      expect(
+        backend.readFiles(repo, 'nope', {'a'}),
+        throwsA(
+          isA<BackendException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('Resolving nope'), contains('HTTP 422')),
+          ),
+        ),
+      );
+    });
+
+    test('fails when the tarball download fails', () async {
+      final backend = GitHubTarballBackend(
+        token: 'secret',
+        client: gitHub(utf8.encode('Not Found'), tarballStatus: 404),
       );
 
       expect(
@@ -114,7 +168,7 @@ void main() {
           isA<BackendException>().having(
             (e) => e.message,
             'message',
-            allOf(contains('HTTP 404'), contains('Not Found')),
+            allOf(contains('Downloading'), contains('HTTP 404')),
           ),
         ),
       );
@@ -138,6 +192,7 @@ void main() {
     late Directory directory;
     late GitBackend backend;
     late String commit;
+    late String head;
 
     Future<String> git(String repository, List<String> arguments) async {
       final result = await Process.run('git', [
@@ -178,7 +233,7 @@ void main() {
         'flutter/b/with space.png': 'b',
         'ios/0/0.png': 'ios',
       });
-      await commitFiles(upstream, {'flutter/a/a.png': 'a2'});
+      head = await commitFiles(upstream, {'flutter/a/a.png': 'a2'});
       backend = GitBackend(urlFor: (repo) => Uri.file(upstream).toString());
     });
     tearDown(() => directory.deleteSync(recursive: true));
@@ -200,6 +255,41 @@ void main() {
       final files = await backend.readFiles(repo, commit, {'flutter/a/a.png'});
 
       expect(decode(files), {'flutter/a/a.png': 'a'});
+    });
+
+    test('reads a directory at a branch, with its commit', () async {
+      final snapshot = await backend.readDirectory(
+        repo,
+        'snapshots',
+        'flutter',
+      );
+
+      expect(snapshot.commit, head);
+      expect(decode(snapshot.files), {
+        'a/a.png': 'a2',
+        'b/with space.png': 'b',
+      });
+    });
+
+    test('reads the root at the default branch', () async {
+      final snapshot = await backend.readDirectory(repo, 'HEAD', '');
+
+      expect(snapshot.commit, head);
+      expect(snapshot.files.keys, {
+        'flutter/a/a.png',
+        'flutter/b/with space.png',
+        'ios/0/0.png',
+      });
+    });
+
+    test('reads a local checkout by path', () async {
+      final checkout = GitBackend(
+        urlFor: (_) => p.join(directory.path, 'upstream'),
+      );
+
+      final snapshot = await checkout.readDirectory(repo, 'HEAD', 'ios');
+
+      expect(decode(snapshot.files), {'0/0.png': 'ios'});
     });
 
     test('returns nothing when no file exists', () async {
@@ -275,6 +365,18 @@ void main() {
         ),
       );
       verify(() => inner.readFiles(repo, 'snapshots', {'a'})).called(3);
+    });
+
+    test('retries reading a directory', () async {
+      final snapshot = (commit: 'c' * 40, files: result);
+      var calls = 0;
+      when(() => inner.readDirectory(repo, 'HEAD', 'cases')).thenAnswer((_) {
+        if (++calls < 2) throw BackendException('flaky');
+        return Future.value(snapshot);
+      });
+
+      expect(await backend.readDirectory(repo, 'HEAD', 'cases'), snapshot);
+      expect(calls, 2);
     });
   });
 
