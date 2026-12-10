@@ -152,6 +152,20 @@ void main() {
       expect(client.status, DatadogFlagsClientStatus.ready);
     });
 
+    test('does not use its own assignments for other attributes', () async {
+      final client = await enabledClient(configuration(withStore: false));
+      await client.initialize(userA);
+      now = fetchedAt.add(const Duration(minutes: 1));
+      await client.initialize(
+        const FlagsEvaluationContext(
+          targetingKey: 'A',
+          attributes: {'plan': 'free'},
+        ),
+      );
+
+      expect(requests, 2);
+    });
+
     final fetchCases =
         <String, ({Duration age, FlagsEvaluationContext context})>{
           'age equal to refetchAfter': (age: refetchAfter, context: userA),
@@ -287,6 +301,28 @@ void main() {
       ]);
     });
 
+    test('requests assignments after a failed strict reconciliation', () async {
+      final strictA = EvaluationContext(
+        targetingKey: 'A',
+        attributes: {strictContextSwitchingAttribute: true},
+      );
+      final provider = DatadogProvider.fromConfiguration(configuration());
+      final api = createIsolatedOpenFeatureAPI();
+      addTearDown(api.shutdown);
+      await api.setEvaluationContextAndWait(strictA);
+      await api.setProviderAndWait(provider);
+      now = fetchedAt.add(const Duration(minutes: 10));
+      respond = () => http.Response('unavailable', 503);
+      await provider.onContextChanged(strictA, strictA);
+
+      // The stored assignments are 1 minute old again.
+      now = fetchedAt.add(const Duration(minutes: 1));
+      respond = assignments;
+      await provider.onContextChanged(strictA, strictA);
+
+      expect(requests, 3);
+    });
+
     test('refresh always requests assignments', () async {
       final (client, _, provider) = await start(configuration());
       now = fetchedAt.add(const Duration(minutes: 1));
@@ -296,6 +332,60 @@ void main() {
 
       expect(requests, 2);
       expect(client.getBooleanValue('flag', true), isFalse);
+    });
+  });
+
+  group('FlagsData', () {
+    test('stores the fetch time as a UTC instant', () {
+      final local = DateTime(2026, 12, 1, 12);
+      final json = FlagsData(
+        flags: const {},
+        context: FlagsEvaluationContext.empty,
+        date: local,
+      ).toJson();
+
+      expect(json['date'], endsWith('Z'));
+      expect(FlagsData.fromJson(json).date.isAtSameMomentAs(local), isTrue);
+    });
+  });
+
+  group('refetchAfter warnings', () {
+    late List<String> printed;
+
+    setUp(() {
+      printed = [];
+      final printLevel = FlagsLogger.printLevel;
+      FlagsLogger.printLevel = FlagsLoggerLevel.warning;
+      addTearDown(() => FlagsLogger.printLevel = printLevel);
+    });
+
+    Future<void> capturePrints(Future<void> Function() body) => runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+
+    test('DatadogFlags.enable warns for a negative value', () async {
+      await capturePrints(
+        () => enabledClient(
+          configuration(refetchAfter: const Duration(seconds: -1)),
+        ),
+      );
+
+      expect(printed, [contains('refetchAfter must not be negative')]);
+    });
+
+    test('DatadogProvider warns without a store', () async {
+      await capturePrints(() async {
+        final api = createIsolatedOpenFeatureAPI();
+        addTearDown(api.shutdown);
+        await api.setProviderAndWait(
+          DatadogProvider.fromConfiguration(configuration(withStore: false)),
+        );
+      });
+
+      expect(printed, [contains('refetchAfter has no effect')]);
     });
   });
 
