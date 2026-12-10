@@ -469,8 +469,10 @@ final class DatadogProvider
         ),
         ownsHttpClient: _configuration.httpClient == null,
       );
+      // A refresh, or a load after a failed strict switch, needs a request.
       final client = resources.createClient(
         _resolvedClientName ?? DatadogFlags.defaultClientName,
+        reuseRecentAssignments: !isRefresh && !_requiresFreshAssignments,
       );
       final lifecycle = client as DatadogFlagsClientLifecycle;
       final candidate = _ProviderRuntime(client);
@@ -881,12 +883,21 @@ final class _ProviderResources {
 
   _ProviderResources(this.flagsRuntime, {required this.ownsHttpClient})
     : exposureLogger = ExposureLogger(flagsRuntime),
-      evaluationAggregator = EvaluationAggregator(flagsRuntime);
+      evaluationAggregator = EvaluationAggregator(flagsRuntime) {
+    warnRefetchAfter(flagsRuntime.configuration, usesStoreOnly: true);
+  }
 
-  DefaultDatadogFlagsClient createClient(String name) {
+  DefaultDatadogFlagsClient createClient(
+    String name, {
+    bool reuseRecentAssignments = true,
+  }) {
     return DefaultDatadogFlagsClient(
       name: name,
-      repository: FlagsRepository.forRuntime(flagsRuntime, clientName: name),
+      repository: FlagsRepository.forRuntime(
+        flagsRuntime,
+        clientName: name,
+        reuseRecentAssignments: reuseRecentAssignments,
+      ),
       exposureLogger: exposureLogger,
       evaluationAggregator: evaluationAggregator,
       ownsTelemetry: false,

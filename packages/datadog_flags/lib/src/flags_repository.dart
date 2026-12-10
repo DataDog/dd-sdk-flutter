@@ -12,6 +12,7 @@ import 'evaluation_context.dart';
 import 'flag_assignments_fetcher.dart';
 import 'flag_selection.dart';
 import 'flags_client.dart';
+import 'flags_configuration.dart';
 import 'flags_error.dart';
 import 'flags_log.dart';
 import 'flags_runtime.dart';
@@ -35,6 +36,9 @@ class FlagsRepository {
   final DatadogFlagsStore? store;
   final DateTime Function() dateProvider;
   final Duration? initializationTimeout;
+
+  /// Age under which matching assignments are used without a request.
+  final Duration refetchAfter;
   final FlagsLogger _logger;
   final _CacheOperationQueue _cacheOperations;
   final String _scope;
@@ -57,6 +61,7 @@ class FlagsRepository {
     this.store,
     required this.dateProvider,
     this.initializationTimeout,
+    this.refetchAfter = Duration.zero,
     this.storeReadTimeout = defaultStoreReadTimeout,
     this.scheduleInitializationTimeout = _scheduleInitializationTimeout,
     FlagsLogger logger = const FlagsLogger(),
@@ -65,9 +70,12 @@ class FlagsRepository {
        _scope = flagsDataScope(fetcher.datadogConfig);
 
   /// Creates a repository that fetches through [runtime]'s HTTP client.
+  ///
+  /// When [reuseRecentAssignments] is false, every load sends a request.
   factory FlagsRepository.forRuntime(
     FlagsRuntime runtime, {
     required String clientName,
+    bool reuseRecentAssignments = true,
   }) {
     final configuration = runtime.configuration;
     return FlagsRepository(
@@ -81,6 +89,9 @@ class FlagsRepository {
       store: configuration.store,
       dateProvider: configuration.dateProvider,
       initializationTimeout: configuration.initializationTimeout,
+      refetchAfter: reuseRecentAssignments
+          ? configuration.refetchAfter
+          : Duration.zero,
     );
   }
 
@@ -159,6 +170,13 @@ class FlagsRepository {
             flagSelectionsEqual(cached.flagSelection, fetcher.flagSelection)
         ? cached
         : null;
+    if (_recentAssignments(context, matchingCached) case final recent?) {
+      lastLoadError = null;
+      _assignmentsWithheld = false;
+      _state = _InstalledFlagsState(data: recent, restoredFromStore: false);
+      _setStatus(DatadogFlagsClientStatus.ready);
+      return;
+    }
     if (matchingCached != null && !_hasCurrentStateForContext(context)) {
       _assignmentsWithheld = false;
       _requiresFreshAssignments = false;
@@ -219,6 +237,35 @@ class FlagsRepository {
         _setStatus(DatadogFlagsClientStatus.stale, notifyUnchanged: true);
       }
     }
+  }
+
+  /// Returns installed or [stored] assignments for exactly [context] that were
+  /// fetched less than [refetchAfter] ago.
+  FlagsData? _recentAssignments(
+    FlagsEvaluationContext context,
+    FlagsData? stored,
+  ) {
+    if (refetchAfter <= Duration.zero || _requiresFreshAssignments) {
+      return null;
+    }
+    final now = dateProvider();
+    final installed = _assignmentsWithheld ? null : _state?.data;
+    for (final (source, data) in [
+      if (installed != null) ('memory', installed),
+      if (stored != null) ('store', stored),
+    ]) {
+      final age = now.difference(data.date);
+      if (!age.isNegative &&
+          age < refetchAfter &&
+          targetingContextsMatch(data.context, context)) {
+        _logger.debug(
+          'Using assignments from $source fetched ${age.inMilliseconds} ms '
+          'ago (refetchAfter: ${refetchAfter.inMilliseconds} ms).',
+        );
+        return data;
+      }
+    }
+    return null;
   }
 
   Duration? _takeInitializationTimeout() {
@@ -341,6 +388,29 @@ class FlagsRepository {
         return;
       }
     });
+  }
+}
+
+/// Warns when [DatadogFlagsConfiguration.refetchAfter] has no effect.
+///
+/// Set [usesStoreOnly] when clients find recent assignments only in the store.
+void warnRefetchAfter(
+  DatadogFlagsConfiguration configuration, {
+  bool usesStoreOnly = false,
+  FlagsLogger logger = const FlagsLogger(),
+}) {
+  final refetchAfter = configuration.refetchAfter;
+  if (refetchAfter.isNegative) {
+    logger.warning(
+      'refetchAfter must not be negative. Assignments are always requested.',
+    );
+  } else if (usesStoreOnly &&
+      refetchAfter > Duration.zero &&
+      configuration.store == null) {
+    logger.warning(
+      'refetchAfter has no effect for DatadogProvider without a store. '
+      'Assignments are always requested.',
+    );
   }
 }
 
