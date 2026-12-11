@@ -302,7 +302,8 @@ internal class FlutterSessionReplayManager(
             applicationId = context.applicationId,
             sessionId = context.sessionId,
             viewId = context.viewId,
-            viewServerTimeOffset = context.viewTimestampOffset
+            viewServerTimeOffset = context.viewTimestampOffset,
+            sessionSampleRate = context.sessionSampleRate.toDouble()
         )
 
     /**
