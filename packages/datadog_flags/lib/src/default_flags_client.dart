@@ -12,6 +12,7 @@ import 'exposure_logger.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
 import 'flags_repository.dart';
+import 'json_value.dart';
 import 'split_features.dart';
 
 class DefaultDatadogFlagsClient
@@ -153,12 +154,14 @@ class DefaultDatadogFlagsClient
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    Object? Function(Object?)? objectValueTransform,
   }) {
     final resolution = resolveDeferringExposure(
       key: key,
       defaultValue: defaultValue,
       requestedType: requestedType,
       valueGuard: valueGuard,
+      objectValueTransform: objectValueTransform,
     );
     resolution.exposure?.record();
     return resolution.details;
@@ -175,6 +178,7 @@ class DefaultDatadogFlagsClient
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    Object? Function(Object?)? objectValueTransform,
   }) {
     PendingExposure? exposure;
     final details = _resolve(
@@ -182,6 +186,7 @@ class DefaultDatadogFlagsClient
       defaultValue: defaultValue,
       requestedType: requestedType,
       valueGuard: valueGuard,
+      objectValueTransform: objectValueTransform,
       onSuccess: (assignment, context) {
         if (assignment.doLog) {
           exposure = PendingExposure._(
@@ -201,6 +206,7 @@ class DefaultDatadogFlagsClient
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    Object? Function(Object?)? objectValueTransform,
     required void Function(FlagAssignment, FlagsEvaluationContext) onSuccess,
   }) {
     if (isShutdown) {
@@ -264,7 +270,7 @@ class DefaultDatadogFlagsClient
         variationValue.toDouble(),
       FlagVariationType.object
           when assignmentType == FlagVariationType.object =>
-        variationValue,
+        (objectValueTransform ?? sanitizeJsonValue)(variationValue),
       _ => _typeMismatch,
     };
 

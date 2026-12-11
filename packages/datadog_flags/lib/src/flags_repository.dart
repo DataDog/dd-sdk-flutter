@@ -324,9 +324,14 @@ class FlagsRepository {
   }
 
   Future<void> _writeCached(FlagsData data) async {
+    final store = this.store;
+    if (store == null) {
+      return;
+    }
     await _cacheOperations.enqueue(() async {
       try {
-        await store?.write(clientName, data);
+        final snapshot = FlagsData.fromJson(data.toJson());
+        await store.write(clientName, snapshot);
       } catch (_) {
         return;
       }

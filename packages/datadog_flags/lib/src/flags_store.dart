@@ -23,6 +23,10 @@ abstract class DatadogFlagsStore {
   Future<FlagsData?> read(String clientName);
 
   /// Writes assignment [data] for [clientName].
+  ///
+  /// The SDK passes a deeply detached snapshot that does not alias installed
+  /// assignment state. Implementations may retain or serialize [data];
+  /// mutating it cannot alter current SDK evaluations.
   Future<void> write(String clientName, FlagsData data);
 
   /// Deletes stored assignment data for [clientName].
