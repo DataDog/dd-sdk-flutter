@@ -34,7 +34,7 @@ Future<T> runStructuredPrompt<T>(
   AiGatewayClient client,
   Prompt<T> prompt, {
   String model = defaultModel,
-  int maxTokens = 4096,
+  int maxTokens = defaultMaxTokens,
   LlmCostTracker? costTracker,
   String costLabel = '',
 }) async {
