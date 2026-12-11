@@ -175,11 +175,15 @@ final class FlagCase {
   final Object? defaultValue;
   final EvaluationContext? context;
 
+  /// Whether to time the evaluation. An untimed case only checks the value.
+  final bool timed;
+
   FlagCase.fromJson(Map<String, Object?> json)
     : key = json['key'] as String,
       name = json['name'] as String? ?? json['key'] as String,
       type = FlagType.parse(json['type'] as String),
       defaultValue = json['default'],
+      timed = json['timed'] as bool? ?? true,
       context = switch (json['context']) {
         final Map<String, Object?> context => contextFromJson(context),
         _ => null,
@@ -248,8 +252,12 @@ Future<Map<String, Object?>> runJob(BenchJob job) async {
   final events = <Map<String, Object?>>[];
 
   marks.start();
+  final ready = Completer<void>();
   final subscription = provider.events.listen((event) {
     marks.mark(event.type.name);
+    if (event.type == ProviderEventType.ready && !ready.isCompleted) {
+      ready.complete();
+    }
     events.add({'type': event.type.name, 'message': event.message});
   });
   final probe = job.probe;
@@ -271,6 +279,13 @@ Future<Map<String, Object?>> runJob(BenchJob job) async {
     initError = error;
   }
   marks.mark('provider_set_returned');
+  // After the initialization timeout, the fetch continues and can still
+  // make the provider ready.
+  if (initError != null) {
+    await ready.future
+        .timeout(const Duration(seconds: 30))
+        .catchError((Object _) {});
+  }
   firstValue?.cancel();
 
   final client = api.getClient();
@@ -339,6 +354,9 @@ Map<String, Object?> _timeCase(
   int batch,
 ) {
   final first = flag.type.evaluate(client, flag.key, flag.defaultValue);
+  if (!flag.timed) {
+    return {'name': flag.name, 'key': flag.key, 'details': _details(first)};
+  }
   var sink = 0;
   for (var i = 0; i < 1000; i++) {
     sink ^= flag.type.evaluate(client, flag.key, flag.defaultValue).hashCode;

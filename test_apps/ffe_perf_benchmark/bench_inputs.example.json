@@ -2,24 +2,444 @@
   "profiles": {
     "small": {
       "env": "bench-small",
-      "client_token_env": "FFE_BENCH_SMALL_CLIENT_TOKEN",
-      "attributes": {"platform": "ios", "app_version": "5.2.0"},
-      "probe": {"key": "<flag key>", "type": "string", "default": ""},
+      "client_token_env": "BENCH_CLIENT_TOKEN_SMALL",
+      "repeated_key": "user-003256",
+      "attributes": {
+        "country": "NL",
+        "platform": "roku",
+        "account_tier": "pro"
+      },
+      "probe": {
+        "key": "bench-s-0001",
+        "type": "string",
+        "default": ""
+      },
       "lookups": [
-        {"key": "<boolean flag>", "type": "boolean", "default": false},
-        {"key": "<string flag>", "type": "string", "default": ""},
-        {"key": "<integer flag>", "type": "integer", "default": 0},
-        {"key": "<number flag>", "type": "double", "default": 0},
-        {"key": "<object flag>", "type": "object", "default": {}}
+        {
+          "key": "bench-s-0002",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "key": "bench-s-0001",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "bench-s-0003",
+          "type": "object",
+          "default": {}
+        }
       ],
       "workflows": [
         {
-          "name": "<workflow name>",
-          "key": "<flag key>",
+          "name": "bench-wf-percentage-rollout",
+          "key": "bench-wf-percentage-rollout",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "subject-00017",
+            "attributes": {}
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-percentage-rollout#non_matching",
+          "key": "bench-wf-percentage-rollout",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "subject-00002",
+            "attributes": {}
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-beta-allowlist",
+          "key": "bench-wf-beta-allowlist",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-900123",
+            "attributes": {
+              "user_id": "user-900123"
+            }
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-beta-allowlist#non_matching",
+          "key": "bench-wf-beta-allowlist",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000123",
+            "attributes": {
+              "user_id": "user-000123"
+            }
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-internal-dogfood",
+          "key": "bench-wf-internal-dogfood",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000777",
+            "attributes": {
+              "email": "jane.doe@yourcompany.com"
+            }
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-internal-dogfood#non_matching",
+          "key": "bench-wf-internal-dogfood",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000778",
+            "attributes": {
+              "email": "jane.doe@example.com"
+            }
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-mobile-version-gate",
+          "key": "bench-wf-mobile-version-gate",
           "type": "string",
           "default": "",
-          "context": {"targeting_key": "<key>", "attributes": {}},
-          "expected_variant": "<variant>"
+          "context": {
+            "targeting_key": "user-000501",
+            "attributes": {
+              "app_version": "25.4.1",
+              "platform": "ios"
+            }
+          },
+          "expected_variant": "new-checkout"
+        },
+        {
+          "name": "bench-wf-mobile-version-gate#non_matching",
+          "key": "bench-wf-mobile-version-gate",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000502",
+            "attributes": {
+              "app_version": "25.2.9",
+              "platform": "android"
+            }
+          },
+          "expected_variant": "legacy-checkout",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-ab-holdout",
+          "key": "bench-wf-ab-holdout",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "subject-00002",
+            "attributes": {}
+          },
+          "expected_variant": "treatment-a"
+        },
+        {
+          "name": "bench-wf-ab-holdout#non_matching",
+          "key": "bench-wf-ab-holdout",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "subject-00189",
+            "attributes": {}
+          },
+          "expected_variant": "holdout",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-layered-no-match",
+          "key": "bench-wf-layered-no-match",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000601",
+            "attributes": {
+              "country": "US",
+              "platform": "ios",
+              "account_tier": "enterprise",
+              "email": "a@example.com",
+              "app_version": "25.0.0"
+            }
+          },
+          "expected_variant": "tier-gold"
+        },
+        {
+          "name": "bench-wf-layered-no-match#non_matching",
+          "key": "bench-wf-layered-no-match",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000602",
+            "attributes": {
+              "country": "SE",
+              "platform": "ios",
+              "account_tier": "free",
+              "email": "b@example.com",
+              "app_version": "25.0.0"
+            }
+          },
+          "expected_variant": "fallback",
+          "timed": false
+        }
+      ]
+    },
+    "large": {
+      "env": "bench-large",
+      "client_token_env": "BENCH_CLIENT_TOKEN_LARGE",
+      "repeated_key": "user-009298",
+      "attributes": {
+        "user_id": "user-009298",
+        "email": "subject00001@yourcompany.com",
+        "account_tier": "pro",
+        "country": "CZ",
+        "platform": "macos",
+        "app_version": "25.9.7",
+        "device_id": "device-000001",
+        "language": "sv",
+        "os_version": "19.0.5",
+        "account_id": "account-006861",
+        "org_id": "org-010386",
+        "session_count": 4854,
+        "days_since_signup": 470,
+        "subscriber": true,
+        "partner": false,
+        "channel_id": "channel-003365",
+        "region": "ap-northeast",
+        "browser": "samsung",
+        "device_model": "pixel9",
+        "connection_type": "ethernet",
+        "ltv_usd": 4561.93,
+        "age_bucket": "13-17",
+        "plan_id": "plan-09",
+        "billing_country": "ZA",
+        "cohort": "cohort-080",
+        "referral_source": "organic",
+        "is_employee": true,
+        "is_beta_tester": false,
+        "stream_quality": "1080p",
+        "followers": 837189,
+        "avg_watch_minutes": 433.46,
+        "timezone": "UTC",
+        "currency": "GBP",
+        "sdk_version": "19.3.1",
+        "build_number": 2967,
+        "screen_width": 3269,
+        "dark_mode": true,
+        "notifications_enabled": true,
+        "purchases_30d": 7,
+        "experiment_group": "cohort-085"
+      },
+      "probe": {
+        "key": "bench-l-0001",
+        "type": "string",
+        "default": ""
+      },
+      "lookups": [
+        {
+          "key": "bench-l-0004",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "key": "bench-l-0001",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "bench-l-0095",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "key": "bench-l-0188",
+          "type": "double",
+          "default": 0
+        },
+        {
+          "key": "bench-l-0014",
+          "type": "object",
+          "default": {}
+        }
+      ],
+      "workflows": [
+        {
+          "name": "bench-wf-percentage-rollout",
+          "key": "bench-wf-percentage-rollout",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "subject-00017",
+            "attributes": {}
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-percentage-rollout#non_matching",
+          "key": "bench-wf-percentage-rollout",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "subject-00002",
+            "attributes": {}
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-beta-allowlist",
+          "key": "bench-wf-beta-allowlist",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-900123",
+            "attributes": {
+              "user_id": "user-900123"
+            }
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-beta-allowlist#non_matching",
+          "key": "bench-wf-beta-allowlist",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000123",
+            "attributes": {
+              "user_id": "user-000123"
+            }
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-internal-dogfood",
+          "key": "bench-wf-internal-dogfood",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000777",
+            "attributes": {
+              "email": "jane.doe@yourcompany.com"
+            }
+          },
+          "expected_variant": "on"
+        },
+        {
+          "name": "bench-wf-internal-dogfood#non_matching",
+          "key": "bench-wf-internal-dogfood",
+          "type": "boolean",
+          "default": false,
+          "context": {
+            "targeting_key": "user-000778",
+            "attributes": {
+              "email": "jane.doe@example.com"
+            }
+          },
+          "expected_variant": "off",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-mobile-version-gate",
+          "key": "bench-wf-mobile-version-gate",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000501",
+            "attributes": {
+              "app_version": "25.4.1",
+              "platform": "ios"
+            }
+          },
+          "expected_variant": "new-checkout"
+        },
+        {
+          "name": "bench-wf-mobile-version-gate#non_matching",
+          "key": "bench-wf-mobile-version-gate",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000502",
+            "attributes": {
+              "app_version": "25.2.9",
+              "platform": "android"
+            }
+          },
+          "expected_variant": "legacy-checkout",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-ab-holdout",
+          "key": "bench-wf-ab-holdout",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "subject-00002",
+            "attributes": {}
+          },
+          "expected_variant": "treatment-a"
+        },
+        {
+          "name": "bench-wf-ab-holdout#non_matching",
+          "key": "bench-wf-ab-holdout",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "subject-00189",
+            "attributes": {}
+          },
+          "expected_variant": "holdout",
+          "timed": false
+        },
+        {
+          "name": "bench-wf-layered-no-match",
+          "key": "bench-wf-layered-no-match",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000601",
+            "attributes": {
+              "country": "US",
+              "platform": "ios",
+              "account_tier": "enterprise",
+              "email": "a@example.com",
+              "app_version": "25.0.0"
+            }
+          },
+          "expected_variant": "tier-gold"
+        },
+        {
+          "name": "bench-wf-layered-no-match#non_matching",
+          "key": "bench-wf-layered-no-match",
+          "type": "string",
+          "default": "",
+          "context": {
+            "targeting_key": "user-000602",
+            "attributes": {
+              "country": "SE",
+              "platform": "ios",
+              "account_tier": "free",
+              "email": "b@example.com",
+              "app_version": "25.0.0"
+            }
+          },
+          "expected_variant": "fallback",
+          "timed": false
         }
       ]
     }

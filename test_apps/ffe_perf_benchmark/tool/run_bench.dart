@@ -67,7 +67,7 @@ Future<void> main(List<String> arguments) async {
       'device': await device.info(),
     };
     final records = <Map<String, Object?>>[];
-    final repeatedKey = 'bench-flutter-$platform-repeated';
+    final repeatedKey = profile['repeated_key'] as String;
     final random = Random();
 
     Map<String, Object?> job({
@@ -235,13 +235,13 @@ Future<String> _run(String executable, List<String> arguments) async {
   return (result.stdout as String).trim();
 }
 
-/// Waits until the 1-minute load average is below 4.0.
+/// Waits until the 1-minute load average is below 6.0.
 Future<void> waitForLoad() async {
   while (true) {
     final load = double.parse(
       (await _run('sysctl', ['-n', 'vm.loadavg'])).split(RegExp(r'\s+'))[1],
     );
-    if (load < 4.0) return;
+    if (load < 6.0) return;
     stdout.writeln('load average $load, waiting');
     await Future<void>.delayed(const Duration(seconds: 30));
   }
@@ -260,8 +260,26 @@ Future<Map<String, Object?>> hostSnapshot() async {
   );
   int pages(String name) =>
       int.parse(RegExp('$name:\\s+(\\d+)').firstMatch(vmStat)?.group(1) ?? '0');
+  final load = (await _run('sysctl', [
+    '-n',
+    'vm.loadavg',
+  ])).split(RegExp(r'\s+'));
+  final connect = await _run('curl', [
+    '-s',
+    '-o',
+    '/dev/null',
+    '-w',
+    '%{time_connect}',
+    'https://preview.ff-cdn.datad0g.com/',
+  ]);
   return {
     'time': DateTime.now().toUtc().toIso8601String(),
+    'load_avg_1m': double.parse(load[1]),
+    'model': await _run('sysctl', ['-n', 'hw.model']),
+    'os':
+        'macOS ${await _run('sw_vers', ['-productVersion'])} '
+        '(${await _run('sw_vers', ['-buildVersion'])})',
+    'tcp_connect_ms': double.parse(connect) * 1000,
     'uptime': await _run('uptime', []),
     'cpu': sysctl[0],
     'ncpu': int.parse(sysctl[1]),
