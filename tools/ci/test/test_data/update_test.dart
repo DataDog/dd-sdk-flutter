@@ -175,4 +175,214 @@ void main() {
 
     expect(update(producer), throwsA(isA<UpdateException>()));
   });
+
+  group('updateProducer', () {
+    const store = 'DataDog/dd-mobile-session-replay-snapshots';
+    late Directory rendered;
+
+    setUpAll(() => registerFallbackValue(<String, Uint8List>{}));
+
+    setUp(() {
+      rendered = Directory(p.join(root.path, 'rendered'))..createSync();
+      when(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      ).thenAnswer(
+        (i) async =>
+            (i.positionalArguments[2] as Map<String, Uint8List>).length,
+      );
+    });
+
+    Lockfile producerOf(Map<String, String> contents) => Lockfile(
+      repo: store,
+      kind: DatasetKind.producer,
+      branch: 'snapshots',
+      prefix: 'flutter',
+      dest: dest,
+      files: contents.map((path, content) => MapEntry(path, hashOf(content))),
+    );
+
+    void render(Map<String, String> contents) {
+      for (final MapEntry(key: path, value: content) in contents.entries) {
+        File(p.join(rendered.path, path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+      }
+    }
+
+    String storePath(String content) {
+      final hash = hashOf(content);
+      return 'flutter/${hash[0]}/$hash.png';
+    }
+
+    File goldensLockfile() => lockfileOf(root, 'goldens');
+
+    Future<UpdateResult> updateFrom(
+      Lockfile lockfile, {
+      bool removeMissing = false,
+    }) {
+      lockfile.write(goldensLockfile()..createSync(recursive: true));
+      return updateProducer(
+        'goldens',
+        lockfile,
+        root: root,
+        backend: backend,
+        cache: cache,
+        from: rendered,
+        removeMissing: removeMissing,
+      );
+    }
+
+    test(
+      'uploads the new and changed files, then rewrites the lockfile',
+      () async {
+        render({
+          'kept.png': 'kept',
+          'changed.png': 'new',
+          'nested/added.png': 'added',
+        });
+        File(p.join(rendered.path, '.DS_Store')).writeAsStringSync('');
+
+        final result = await updateFrom(
+          producerOf({'kept.png': 'kept', 'changed.png': 'old'}),
+        );
+
+        expect(result.added, ['nested/added.png']);
+        expect(result.changed, ['changed.png']);
+        expect(result.removed, isEmpty);
+        expect(result.uploaded, 2);
+        expect(
+          result.describe('goldens'),
+          'goldens: uploaded 2 new file(s) to $store\n'
+          '  nested/added.png (added)\n'
+          '  changed.png (changed)',
+        );
+        final uploaded =
+            verify(
+                  () => backend.writeFiles(
+                    store,
+                    'snapshots',
+                    captureAny(),
+                    message: 'Add files of goldens',
+                  ),
+                ).captured.single
+                as Map<String, Uint8List>;
+        expect(
+          uploaded.keys,
+          unorderedEquals([storePath('new'), storePath('added')]),
+        );
+        expect(Lockfile.read(goldensLockfile()).files, {
+          'changed.png': hashOf('new'),
+          'kept.png': hashOf('kept'),
+          'nested/added.png': hashOf('added'),
+        });
+        expect(
+          File(
+            p.join(root.path, dest, 'nested', 'added.png'),
+          ).readAsStringSync(),
+          'added',
+        );
+      },
+    );
+
+    test('changes nothing when the rendered files match', () async {
+      render({'a.png': 'a'});
+      final lockfile = producerOf({'a.png': 'a'});
+
+      final result = await updateFrom(lockfile);
+
+      expect(result.isChanged, isFalse);
+      expect(result.describe('goldens'), 'goldens: up to date');
+      expect(goldensLockfile().readAsStringSync(), lockfile.encode());
+      verifyNever(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      );
+    });
+
+    test('refuses to drop files missing from the rendered folder', () async {
+      render({'a.png': 'a'});
+      final lockfile = producerOf({'a.png': 'a', 'b.png': 'b'});
+
+      await expectLater(
+        updateFrom(lockfile),
+        throwsA(
+          isA<UpdateException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('missing 1 file(s)'),
+              contains('b.png'),
+              contains('--remove-missing'),
+            ),
+          ),
+        ),
+      );
+      expect(goldensLockfile().readAsStringSync(), lockfile.encode());
+      verifyNever(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      );
+    });
+
+    test('removes missing files with removeMissing', () async {
+      render({'a.png': 'a'});
+
+      final result = await updateFrom(
+        producerOf({'a.png': 'a', 'b.png': 'b'}),
+        removeMissing: true,
+      );
+
+      expect(result.removed, ['b.png']);
+      expect(Lockfile.read(goldensLockfile()).files.keys, ['a.png']);
+    });
+
+    test('does not write the lockfile when the upload fails', () async {
+      render({'a.png': 'new'});
+      final lockfile = producerOf({'a.png': 'old'});
+      when(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      ).thenThrow(BackendException('push rejected'));
+
+      await expectLater(updateFrom(lockfile), throwsA(isA<BackendException>()));
+      expect(goldensLockfile().readAsStringSync(), lockfile.encode());
+    });
+
+    test('fails on an empty folder', () {
+      expect(
+        updateFrom(producerOf({})),
+        throwsA(
+          isA<UpdateException>().having(
+            (e) => e.message,
+            'message',
+            contains('has no file'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects consumers', () {
+      expect(
+        updateFrom(consumerOf({'a.json': 'a'})),
+        throwsA(isA<UpdateException>()),
+      );
+    });
+  });
 }

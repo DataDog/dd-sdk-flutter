@@ -3,13 +3,17 @@
 // Copyright 2026-Present Datadog, Inc.
 
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 
 import 'backend.dart';
 import 'blob_cache.dart';
 import 'fetch.dart';
 import 'lockfile.dart';
+import 'verify.dart';
 
 final class UpdateException implements Exception {
   UpdateException(this.message);
@@ -22,18 +26,30 @@ final class UpdateException implements Exception {
 
 @immutable
 final class UpdateResult {
-  const UpdateResult({
+  UpdateResult({
     required this.previous,
     required this.current,
-    required this.added,
-    required this.changed,
-    required this.removed,
-  });
+    this.uploaded = 0,
+  }) : added = [
+         for (final path in current.files.keys)
+           if (!previous.files.containsKey(path)) path,
+       ],
+       changed = [
+         for (final MapEntry(key: path, value: hash) in current.files.entries)
+           if (previous.files[path] case final old? when old != hash) path,
+       ],
+       removed = [
+         for (final path in previous.files.keys)
+           if (!current.files.containsKey(path)) path,
+       ];
 
   final Lockfile previous;
 
   /// The lockfile after the update, which is [previous] if no file changed.
   final Lockfile current;
+
+  /// The files a producer update added to its store.
+  final int uploaded;
   final List<String> added;
   final List<String> changed;
   final List<String> removed;
@@ -42,11 +58,20 @@ final class UpdateResult {
       added.isNotEmpty || changed.isNotEmpty || removed.isNotEmpty;
 
   String describe(String dataset) {
-    String short(String? commit) =>
-        commit == null ? '?' : commit.substring(0, 7);
-    if (!isChanged) return '$dataset: up to date at ${short(current.commit)}';
+    String short(String? commit) => commit?.substring(0, 7) ?? '';
+    if (!isChanged) {
+      return switch (current.commit) {
+        final commit? => '$dataset: up to date at ${short(commit)}',
+        null => '$dataset: up to date',
+      };
+    }
     final lines = [
-      '$dataset: ${short(previous.commit)} -> ${short(current.commit)}',
+      switch (current.kind) {
+        DatasetKind.consumer =>
+          '$dataset: ${short(previous.commit)} -> ${short(current.commit)}',
+        DatasetKind.producer =>
+          '$dataset: uploaded $uploaded new file(s) to ${current.repo}',
+      },
       for (final (label, paths) in [
         ('added', added),
         ('changed', changed),
@@ -72,9 +97,7 @@ Future<UpdateResult> updateConsumer(
   String? ref,
 }) async {
   if (lockfile.kind != DatasetKind.consumer) {
-    throw UpdateException(
-      '$name is a producer, which update doesn\'t support yet',
-    );
+    throw UpdateException('$name is a producer: update it with --from <dir>');
   }
   final resolvedRef = ref ?? lockfile.branch ?? 'HEAD';
   final (:commit, :files) = await backend.readDirectory(
@@ -88,40 +111,16 @@ Future<UpdateResult> updateConsumer(
       '$resolvedRef',
     );
   }
-  final hashes = <String, String>{};
-  for (final MapEntry(key: path, value: bytes) in files.entries) {
-    final hash = sha256OfBytes(bytes);
-    await cache.put(hash, bytes);
-    hashes[path] = hash;
+  final hashes = await _cache(files, cache);
+  // A commit that changes none of the files isn't worth a lockfile change.
+  if (const MapEquality<String, String>().equals(hashes, lockfile.files)) {
+    return UpdateResult(previous: lockfile, current: lockfile);
   }
-
-  final previous = lockfile.files;
-  final added = [
-    for (final path in hashes.keys)
-      if (!previous.containsKey(path)) path,
-  ]..sort();
-  final changed = [
-    for (final MapEntry(key: path, value: hash) in hashes.entries)
-      if (previous[path] case final old? when old != hash) path,
-  ]..sort();
-  final removed = [
-    for (final path in previous.keys)
-      if (!hashes.containsKey(path)) path,
-  ];
-  final isChanged =
-      added.isNotEmpty || changed.isNotEmpty || removed.isNotEmpty;
   final result = UpdateResult(
     previous: lockfile,
-    current: isChanged
-        ? lockfile.copyWith(commit: commit, files: hashes)
-        : lockfile,
-    added: added,
-    changed: changed,
-    removed: removed,
+    current: lockfile.copyWith(commit: commit, files: hashes),
   );
-  if (!isChanged) return result;
-  result.current.write(lockfileOf(root, name));
-  await fetchDataset(
+  await _apply(
     name,
     result.current,
     root: root,
@@ -129,4 +128,93 @@ Future<UpdateResult> updateConsumer(
     cache: cache,
   );
   return result;
+}
+
+/// Uploads the files of [from] that a producer's store doesn't have, and
+/// rewrites its lockfile to them, unless no file changed. Then makes its dest
+/// match, from the cache.
+///
+/// Fails if a file of the lockfile is missing from [from], unless
+/// [removeMissing], so that rendering only some files doesn't remove the
+/// others.
+Future<UpdateResult> updateProducer(
+  String name,
+  Lockfile lockfile, {
+  required Directory root,
+  required TestDataBackend backend,
+  required BlobCache cache,
+  required Directory from,
+  bool removeMissing = false,
+}) async {
+  if (lockfile.kind != DatasetKind.producer) {
+    throw UpdateException('$name is a consumer: update it without --from');
+  }
+  if (!from.existsSync()) {
+    throw UpdateException('${from.path} doesn\'t exist');
+  }
+  final files = {
+    for (final entity in from.listSync(recursive: true, followLinks: false))
+      if (entity is File && !ignoredFileNames.contains(p.basename(entity.path)))
+        p.posix.joinAll(p.split(p.relative(entity.path, from: from.path))):
+            entity.readAsBytesSync(),
+  };
+  if (files.isEmpty) throw UpdateException('${from.path} has no file');
+  final missing = [
+    for (final path in lockfile.files.keys)
+      if (!files.containsKey(path)) path,
+  ];
+  if (missing.isNotEmpty && !removeMissing) {
+    throw UpdateException(
+      '$name: ${from.path} is missing ${missing.length} file(s) of the '
+      'lockfile: ${missing.take(5).join(', ')}'
+      '${missing.length > 5 ? ', ...' : ''}. Render all of them, or pass '
+      '--remove-missing to remove them.',
+    );
+  }
+
+  final hashes = await _cache(files, cache);
+  if (const MapEquality<String, String>().equals(hashes, lockfile.files)) {
+    return UpdateResult(previous: lockfile, current: lockfile);
+  }
+  final current = lockfile.copyWith(files: hashes);
+  // Uploaded before the lockfile is written, so it never references a file
+  // the store doesn't have.
+  final uploaded = await backend.writeFiles(lockfile.repo, current.ref, {
+    for (final MapEntry(key: path, value: bytes) in files.entries)
+      if (lockfile.files[path] != hashes[path]) current.remotePath(path): bytes,
+  }, message: 'Add files of $name');
+  await _apply(name, current, root: root, backend: backend, cache: cache);
+  return UpdateResult(previous: lockfile, current: current, uploaded: uploaded);
+}
+
+/// Stores [files] in [cache], and returns their sha256 by path.
+Future<Map<String, String>> _cache(
+  Map<String, Uint8List> files,
+  BlobCache cache,
+) async {
+  final hashes = <String, String>{};
+  for (final MapEntry(key: path, value: bytes) in files.entries) {
+    final hash = sha256OfBytes(bytes);
+    await cache.put(hash, bytes);
+    hashes[path] = hash;
+  }
+  return hashes;
+}
+
+/// Writes [lockfile], then makes its dest match, from the cache.
+Future<void> _apply(
+  String name,
+  Lockfile lockfile, {
+  required Directory root,
+  required TestDataBackend backend,
+  required BlobCache cache,
+}) async {
+  lockfile.write(lockfileOf(root, name));
+  await fetchDataset(
+    name,
+    lockfile,
+    root: root,
+    backend: backend,
+    cache: cache,
+  );
 }

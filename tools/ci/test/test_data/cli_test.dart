@@ -59,6 +59,7 @@ void main() {
     arguments,
     root: root,
     backend: () => backend,
+    uploadBackend: () => backend,
     out: out,
     err: err,
   );
@@ -226,7 +227,10 @@ void main() {
 
       expect(await run(['update', '--source', root.path]), 64);
 
-      expect(err.toString(), contains('--source takes exactly one dataset'));
+      expect(
+        err.toString(),
+        contains('--source takes exactly one dataset name'),
+      );
     });
 
     test('fails on a named producer', () async {
@@ -235,6 +239,71 @@ void main() {
       expect(await run(['update', 'goldens']), 1);
 
       expect(err.toString(), contains('goldens is a producer'));
+    });
+
+    group('--from', () {
+      setUpAll(() => registerFallbackValue(<String, Uint8List>{}));
+
+      late Directory rendered;
+
+      setUp(() {
+        rendered = Directory(p.join(root.path, 'rendered'))..createSync();
+        File(p.join(rendered.path, 'a.png')).writeAsStringSync('a');
+        when(
+          () => backend.writeFiles(
+            any(),
+            any(),
+            any(),
+            message: any(named: 'message'),
+          ),
+        ).thenAnswer((_) async => 1);
+      });
+
+      test('uploads a producer and reports a change', () async {
+        writeProducer();
+
+        expect(await run(['update', 'goldens', '--from', rendered.path]), 0);
+
+        expect(out.toString(), contains('goldens: uploaded 1 new file(s)'));
+        expect(out.toString(), endsWith('changed=true\n'));
+        expect(Lockfile.read(lockfileOf(root, 'goldens')).files.keys, [
+          'a.png',
+        ]);
+      });
+
+      for (final (name, arguments, message) in [
+        (
+          'a dataset name',
+          ['update', '--from', 'x'],
+          '--from takes exactly one',
+        ),
+        (
+          'no --ref',
+          ['update', 'goldens', '--from', 'x', '--ref', 'main'],
+          '--from doesn\'t take --source or --ref',
+        ),
+        (
+          'to come with --remove-missing',
+          ['update', 'goldens', '--remove-missing'],
+          '--remove-missing takes --from',
+        ),
+      ]) {
+        test('needs $name', () async {
+          writeProducer();
+
+          expect(await run(arguments), 64);
+
+          expect(err.toString(), contains(message));
+        });
+      }
+
+      test('fails on a consumer', () async {
+        writeLockfile('flags', 'a.json');
+
+        expect(await run(['update', 'flags', '--from', rendered.path]), 1);
+
+        expect(err.toString(), contains('flags is a consumer'));
+      });
     });
   });
 }

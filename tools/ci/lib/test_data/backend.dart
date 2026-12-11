@@ -39,6 +39,15 @@ abstract interface class TestDataBackend {
   /// Reads every file under [directory] of [repo] at [ref], by its path
   /// relative to [directory], with the commit [ref] points to.
   Future<Snapshot> readDirectory(String repo, String ref, String directory);
+
+  /// Adds [files], by path, to [branch] of [repo] in one commit, skipping the
+  /// paths that already exist, and returns how many it added.
+  Future<int> writeFiles(
+    String repo,
+    String branch,
+    Map<String, Uint8List> files, {
+    required String message,
+  });
 }
 
 /// Picks the backend for this environment: the GitHub API when `GH_TOKEN` is
@@ -104,6 +113,16 @@ final class GitHubTarballBackend implements TestDataBackend {
       },
     );
   }
+
+  @override
+  Future<int> writeFiles(
+    String repo,
+    String branch,
+    Map<String, Uint8List> files, {
+    required String message,
+  }) => throw BackendException(
+    'Uploading to $repo needs git with your own credentials.',
+  );
 
   Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) =>
       _withTimeout(repo, ref, () async {
@@ -179,10 +198,19 @@ final class GitHubTarballBackend implements TestDataBackend {
 final class GitBackend implements TestDataBackend {
   GitBackend({
     String Function(String repo)? urlFor,
+    this.signCommits = true,
+    this.environment = const {},
     this.timeout = const Duration(minutes: 5),
   }) : _urlFor = urlFor ?? ((repo) => 'git@github.com:$repo.git');
 
   final String Function(String repo) _urlFor;
+
+  /// Whether [writeFiles] signs its commit, which protected branches can
+  /// require.
+  final bool signCommits;
+
+  /// Added to the environment of every git command.
+  final Map<String, String> environment;
   final Duration timeout;
 
   @override
@@ -212,28 +240,73 @@ final class GitBackend implements TestDataBackend {
     );
   }
 
+  /// Commits on top of [branch] without checking it out: the new blobs are
+  /// added to the index read from its tree, so git downloads none of the
+  /// existing files.
+  @override
+  Future<int> writeFiles(
+    String repo,
+    String branch,
+    Map<String, Uint8List> files, {
+    required String message,
+  }) async {
+    final directory = Directory.systemTemp.createTempSync('test_data_git_');
+    try {
+      Future<String> git(List<String> arguments, {String? stdin}) =>
+          _git(directory, arguments, stdin: stdin);
+
+      final paths = await _fetchTrees(directory, repo, branch);
+      final added = [
+        for (final MapEntry(key: path, value: bytes) in files.entries)
+          if (!paths.contains(path)) (path: path, bytes: bytes),
+      ];
+      if (added.isEmpty) return 0;
+      final blobFiles = [
+        for (final (index, file) in added.indexed)
+          File(p.join(directory.path, 'blob-$index'))
+            ..writeAsBytesSync(file.bytes),
+      ];
+      final blobs = LineSplitter.split(
+        await git([
+          'hash-object',
+          '-w',
+          '--stdin-paths',
+        ], stdin: blobFiles.map((f) => f.path).join('\n')),
+      ).toList();
+      await git(['read-tree', 'FETCH_HEAD']);
+      await git(
+        ['update-index', '--add', '--index-info'],
+        stdin: [
+          for (final (index, file) in added.indexed)
+            '100644 ${blobs[index]}\t${file.path}',
+        ].join('\n'),
+      );
+      final tree = (await git(['write-tree'])).trim();
+      final commit = (await git([
+        'commit-tree',
+        if (signCommits) '-S',
+        '-p',
+        'FETCH_HEAD',
+        '-m',
+        message,
+        tree,
+      ])).trim();
+      await git(['push', '-q', 'origin', '$commit:refs/heads/$branch']);
+      return added.length;
+    } finally {
+      directory.deleteSync(recursive: true);
+    }
+  }
+
   Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) async {
     final directory = Directory.systemTemp.createTempSync('test_data_git_');
     try {
       Future<String> git(List<String> arguments, {String? stdin}) =>
           _git(directory, arguments, stdin: stdin);
 
-      await git(['init', '-q']);
-      await git(['remote', 'add', 'origin', _urlFor(repo)]);
-      await git([
-        'fetch',
-        '-q',
-        '--depth=1',
-        '--filter=blob:none',
-        'origin',
-        ref,
-      ]);
+      final paths = await _fetchTrees(directory, repo, ref);
       final commit = (await git(['rev-parse', 'FETCH_HEAD'])).trim();
-      final existing =
-          (await git(['ls-tree', '-r', '-z', '--name-only', 'FETCH_HEAD']))
-              .split('\x00')
-              .where((path) => path.isNotEmpty && wanted(path))
-              .toList();
+      final existing = paths.where(wanted).toList();
       if (existing.isEmpty) {
         return (commit: commit, files: <String, Uint8List>{});
       }
@@ -258,6 +331,34 @@ final class GitBackend implements TestDataBackend {
     }
   }
 
+  /// Fetches [ref]'s trees, but no blobs, into a new repository in
+  /// [directory], as `FETCH_HEAD`, and returns the paths of its files.
+  Future<Set<String>> _fetchTrees(
+    Directory directory,
+    String repo,
+    String ref,
+  ) async {
+    Future<String> git(List<String> arguments) => _git(directory, arguments);
+
+    await git(['init', '-q']);
+    await git(['remote', 'add', 'origin', _urlFor(repo)]);
+    await git([
+      'fetch',
+      '-q',
+      '--depth=1',
+      '--filter=blob:none',
+      'origin',
+      ref,
+    ]);
+    return (await git([
+      'ls-tree',
+      '-r',
+      '-z',
+      '--name-only',
+      'FETCH_HEAD',
+    ])).split('\x00').where((path) => path.isNotEmpty).toSet();
+  }
+
   Future<String> _git(
     Directory directory,
     List<String> arguments, {
@@ -267,7 +368,7 @@ final class GitBackend implements TestDataBackend {
       'git',
       arguments,
       workingDirectory: directory.path,
-      environment: {'GIT_TERMINAL_PROMPT': '0'},
+      environment: {'GIT_TERMINAL_PROMPT': '0', ...environment},
     );
     final stdout = process.stdout.transform(utf8.decoder).join();
     final stderr = process.stderr.transform(utf8.decoder).join();
@@ -316,6 +417,19 @@ final class RetryingBackend implements TestDataBackend {
   @override
   Future<Snapshot> readDirectory(String repo, String ref, String directory) =>
       _retry(repo, ref, () => backend.readDirectory(repo, ref, directory));
+
+  /// Retrying is safe: [writeFiles] skips the files a failed attempt added.
+  @override
+  Future<int> writeFiles(
+    String repo,
+    String branch,
+    Map<String, Uint8List> files, {
+    required String message,
+  }) => _retry(
+    repo,
+    branch,
+    () => backend.writeFiles(repo, branch, files, message: message),
+  );
 
   Future<T> _retry<T>(
     String repo,

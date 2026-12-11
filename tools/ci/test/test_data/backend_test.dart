@@ -322,6 +322,110 @@ void main() {
     });
   });
 
+  group('GitBackend.writeFiles', () {
+    late Directory directory;
+    late String store;
+    late GitBackend backend;
+    const identity = {
+      'GIT_AUTHOR_NAME': 't',
+      'GIT_AUTHOR_EMAIL': 't@t',
+      'GIT_COMMITTER_NAME': 't',
+      'GIT_COMMITTER_EMAIL': 't@t',
+    };
+
+    Future<String> git(
+      List<String> arguments, {
+      String? workingDirectory,
+    }) async {
+      final result = await Process.run(
+        'git',
+        arguments,
+        workingDirectory: workingDirectory ?? store,
+        environment: identity,
+      );
+      if (result.exitCode != 0) fail('git $arguments: ${result.stderr}');
+      return '${result.stdout}'.trim();
+    }
+
+    setUp(() async {
+      directory = Directory.systemTemp.createTempSync('git_write_');
+      store = p.join(directory.path, 'store.git');
+      await git([
+        'init',
+        '-q',
+        '--bare',
+        '-b',
+        'snapshots',
+        store,
+      ], workingDirectory: directory.path);
+      await git(['config', 'uploadpack.allowFilter', 'true']);
+      final seed = p.join(directory.path, 'seed');
+      File(p.join(seed, 'ios', '0', 'old.png'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('ios');
+      await git(['init', '-q', '-b', 'snapshots'], workingDirectory: seed);
+      await git(['add', '-A'], workingDirectory: seed);
+      await git(['commit', '-q', '-m', 'seed'], workingDirectory: seed);
+      await git(['push', '-q', store, 'snapshots'], workingDirectory: seed);
+      backend = GitBackend(
+        urlFor: (_) => Uri.file(store).toString(),
+        signCommits: false,
+        environment: identity,
+      );
+    });
+    tearDown(() => directory.deleteSync(recursive: true));
+
+    Uint8List bytes(String content) => Uint8List.fromList(utf8.encode(content));
+
+    test('commits the new files on top of the branch', () async {
+      final added = await backend.writeFiles(repo, 'snapshots', {
+        'flutter/a/a.png': bytes('a'),
+        'flutter/b/b.png': Uint8List.fromList([0x89, 0x50, 0, 0xff]),
+      }, message: 'Add files of goldens');
+
+      expect(added, 2);
+      expect(
+        LineSplitter.split(
+          await git(['ls-tree', '-r', '--name-only', 'snapshots']),
+        ),
+        ['flutter/a/a.png', 'flutter/b/b.png', 'ios/0/old.png'],
+      );
+      expect(
+        await git(['log', '-1', '--format=%s', 'snapshots']),
+        'Add files of goldens',
+      );
+      expect(await git(['rev-list', '--count', 'snapshots']), '2');
+      final binary = await Process.run(
+        'git',
+        ['cat-file', 'blob', 'snapshots:flutter/b/b.png'],
+        workingDirectory: store,
+        stdoutEncoding: null,
+      );
+      expect(binary.stdout, [0x89, 0x50, 0, 0xff]);
+    });
+
+    test('skips files the branch already has, without committing', () async {
+      await backend.writeFiles(repo, 'snapshots', {
+        'flutter/a/a.png': bytes('a'),
+      }, message: 'first');
+
+      final added = await backend.writeFiles(repo, 'snapshots', {
+        'flutter/a/a.png': bytes('a'),
+        'ios/0/old.png': bytes('ios'),
+      }, message: 'second');
+
+      expect(added, 0);
+      expect(await git(['rev-list', '--count', 'snapshots']), '2');
+    });
+
+    test('fails on an unknown branch', () async {
+      expect(
+        backend.writeFiles(repo, 'nope', {'a': bytes('a')}, message: 'm'),
+        throwsA(isA<BackendException>()),
+      );
+    });
+  });
+
   group('RetryingBackend', () {
     late _MockBackend inner;
     late List<Duration> sleeps;
