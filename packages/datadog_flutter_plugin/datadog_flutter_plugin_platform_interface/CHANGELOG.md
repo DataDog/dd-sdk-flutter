@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0-preview.2
+
+### Breaking Changes
+
+- iOS support now requires Swift Package Manager; Cocoapods is no longer supported for integrating the native iOS SDK.
+
+### Features
+
+- RUM event mappers (`viewEventMapper`, `actionEventMapper`, `resourceEventMapper`, `errorEventMapper`, `longTaskEventMapper`) now apply to RUM events on Web, allowing apps to redact or drop RUM events before they are sent from the browser.
+- `RumHttpMethod` now includes `trace`, `options`, and `connect` values, matching the HTTP methods supported by the native iOS and Android SDKs.
+- Added the ability to disable propagation of tracing baggage headers (session.id, user.id, account.id), which can help avoid CSP/CORS issues, particularly on Web.
+- Default resource header capture now includes `cf-cache-status` and `x-vercel-cache` in addition to `x-cache`.
+- RUM configuration telemetry now reports whether `DatadogRumConfiguration.trackResourceHeaders` is enabled.
+
+### Fixes
+
+- Fixed parsing of RUM events captured from the Browser SDK, which previously failed because fields like `view.crash`, `connectivity.interfaces`, `resource.method`, and view `service`/`version` were missing and are now given sensible defaults.
+- HTTP requests using methods not recognized by `rumMethodFromMethodString` are now reported as `RumHttpMethod.get` instead of throwing a `StateError`.
+
 ## 1.0.0-preview.1
 
 ### Features

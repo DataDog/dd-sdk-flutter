@@ -1,6 +1,6 @@
 name: datadog_inappwebview_tracking
 description: "A package for tracking Datadog sessions in webviews create with flutter_inappwebview"
-version: 2.2.0
+version: 2.2.0-preview.1
 homepage: https://datadoghq.com
 repository: https://github.com/DataDog/dd-sdk-flutter
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 4.0.0-preview.2
+
+### Breaking Changes
+
+- iOS integration no longer supports Cocoapods; apps must now build using Swift Package Manager (`--enable-swift-package-manager`) instead.
+
+### Features
+
+- WebView content embedded in Flutter apps (via the Browser SDK) is now captured as part of Flutter Session Replay on both iOS and Android, so the WebView's area is rendered in the session replay player instead of appearing empty.
+- Added `DatadogSdk.addErrorTypeResolver` and `resolveErrorType`, letting apps and integrations register resolvers that keep `error.type` stable across obfuscated (`--obfuscate`) builds instead of relying on minified `runtimeType` names.
+- Added the ability to disable propagation of baggage headers (such as `session.id`, `user.id`, and `account.id`) during distributed tracing, which is useful when strict CSP or CORS policies would otherwise reject these headers.
+- On Web, RUM event mappers configured on `DatadogRumConfiguration` (`viewEventMapper`, `actionEventMapper`, `resourceEventMapper`, `errorEventMapper`, and `longTaskEventMapper`) are now applied before events leave the browser, matching existing mobile behavior.
+- `RumHttpMethod` now supports `trace`, `options`, and `connect`, matching what the native iOS and Android SDKs track.
+- `ResourceHeadersExtractor` now captures the `cf-cache-status` and `x-vercel-cache` response headers by default.
+
+### Fixes
+
+- `error.type` for errors reported via resource errors or `addError` is now resolved consistently in obfuscated builds, preventing grouping, facets, and monitors based on `error.type` from breaking due to build-to-build name minification.
+- `addError` calls without an explicit `errorType` now report a resolved type for common known exceptions instead of a platform-specific default (`UnknownError` on web, none on mobile), which may change how such errors are grouped.
+- Fixed an issue where `DatadogTrackingHttpClient` could report a resource as stopped without ever having started it, which previously caused `DatadogClient` and `DatadogDioInterceptor` to skip tracking for certain requests.
+- HTTP requests using methods not recognized by `RumHttpMethod` (such as `OPTIONS`) no longer cause a crash; they are now tracked as `GET` requests instead.
+- Fixed RUM event parsing on Web, where missing fields in browser-captured events could previously cause parsing errors.
+
 ## 4.0.0-preview.1
 
 ### Breaking Changes

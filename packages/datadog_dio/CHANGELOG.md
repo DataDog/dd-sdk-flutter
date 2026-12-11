@@ -1,3 +1,15 @@
+## 2.4.0-preview.1
+
+### Breaking Changes
+
+- The minimum supported versions are now Dart 3.10 and Flutter 3.38, so projects on older SDKs must upgrade before updating `datadog_dio`.
+- iOS integration no longer supports Cocoapods; apps must build with Swift Package Manager enabled (`--enable-swift-package-manager`) to use `datadog_dio` on iOS.
+
+### Features
+
+- Distributed traces made through `DatadogDioInterceptor` can now include user and account IDs, improving sampling accuracy.
+- Baggage header propagation (session.id, user.id, and account.id) for traced network requests can now be disabled, which is useful for sites with strict CSP or CORS restrictions.
+
 ## 2.3.0
 
 ### Features
