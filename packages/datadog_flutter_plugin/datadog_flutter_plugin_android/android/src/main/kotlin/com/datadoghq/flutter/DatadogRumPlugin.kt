@@ -30,6 +30,7 @@ import com.datadog.android.rum.timeseries.TimeseriesConfiguration
 import com.datadog.android.rum.timeseries.TimeseriesType
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
 import com.datadog.android.telemetry.model.TelemetryConfigurationEvent
+import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -91,11 +92,19 @@ class DatadogRumPlugin : MethodChannel.MethodCallHandler {
     // telemetry between the core and RUM.
     var telemetryOverrides: DatadogSdkPlugin.ConfigurationTelemetryOverrides? = null
 
+    // Reports Flutter's first frame for TTID, which is drawn after the first native frame.
+    private val firstFrameTracker = FlutterFirstFrameTracker()
+
     fun attachToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "datadog_sdk_flutter.rum")
         channel.setMethodCallHandler(this)
 
         binding = flutterPluginBinding
+
+        // The engine's renderer is the only view of when Flutter first paints its UI.
+        @Suppress("DEPRECATION")
+        val engine: FlutterEngine? = flutterPluginBinding.flutterEngine
+        firstFrameTracker.observe(engine?.renderer?.let { FlutterRendererFirstFrameSource(it) })
     }
 
     fun detachFromEngine() {
@@ -139,6 +148,7 @@ class DatadogRumPlugin : MethodChannel.MethodCallHandler {
                 "failOperation" -> failOperation(call, result)
                 "setInternalViewAttribute" -> setInternalViewAttribute(call, result)
                 "stopSession" -> stopSession(call, result)
+                "reportAppFullyDisplayed" -> reportAppFullyDisplayed(call, result)
                 else -> {
                     result.notImplemented()
                 }
@@ -197,8 +207,22 @@ class DatadogRumPlugin : MethodChannel.MethodCallHandler {
                 // Mapper initialization
                 configBuilder = attachEventMappers(encodedConfig, configBuilder)
 
+                val reportsFirstFrame = firstFrameTracker.canReport
+                if (reportsFirstFrame) {
+                    configBuilder = _RumInternalProxy.setReportsAppDisplayInitializedManually(
+                        configBuilder,
+                        true
+                    )
+                }
+
                 Rum.enable(configBuilder.build())
-                rum = GlobalRumMonitor.get()
+                val monitor = GlobalRumMonitor.get()
+                rum = monitor
+                if (reportsFirstFrame) {
+                    firstFrameTracker.report { timestampNs ->
+                        monitor._getInternal()?.reportAppDisplayInitialized(timestampNs)
+                    }
+                }
                 previousConfiguration = encodedConfig
             }
         } else if (previousConfiguration != encodedConfig) {
@@ -562,6 +586,11 @@ class DatadogRumPlugin : MethodChannel.MethodCallHandler {
 
     private fun stopSession(call: MethodCall, result: Result) {
         rum?.stopSession()
+        result.success(null)
+    }
+
+    private fun reportAppFullyDisplayed(call: MethodCall, result: Result) {
+        rum?.reportAppFullyDisplayed()
         result.success(null)
     }
 }
