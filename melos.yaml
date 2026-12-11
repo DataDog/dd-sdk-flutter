@@ -209,6 +209,21 @@ scripts:
       melos exec -c 1 --flutter --dir-exists=test --ignore=datadog_flutter_plugin_web -- "dart $MELOS_ROOT_PATH/tools/ci/bin/run_with_junit.dart --output $MELOS_ROOT_PATH/.build/test-results/\$MELOS_PACKAGE_NAME_unit.xml -- flutter test --machine" &&
       melos exec -c 1 --no-flutter --dir-exists=test -- "dart $MELOS_ROOT_PATH/tools/ci/bin/run_with_junit.dart --output $MELOS_ROOT_PATH/.build/test-results/\$MELOS_PACKAGE_NAME_unit.xml -- dart test --reporter json"
 
+  # Test data stored outside this repository, pinned by test_data/*.lock.json.
+  # Arguments after `--` are passed on, for example
+  # `melos test_data:update -- <dataset> --ref <ref>`. See CONTRIBUTING.md.
+  test_data:fetch:
+    run: dart $MELOS_ROOT_PATH/tools/ci/bin/test_data.dart fetch
+    description: Download the test data that test_data/*.lock.json pins, from the cache when possible.
+
+  test_data:verify:
+    run: dart $MELOS_ROOT_PATH/tools/ci/bin/test_data.dart verify
+    description: Check, offline, that the downloaded test data matches test_data/*.lock.json.
+
+  test_data:update:
+    run: dart $MELOS_ROOT_PATH/tools/ci/bin/test_data.dart update
+    description: Move consumer datasets to the latest upstream files, or upload a producer's files with --from.
+
   golden_test:flutter:
     exec:
       concurrency: 1
