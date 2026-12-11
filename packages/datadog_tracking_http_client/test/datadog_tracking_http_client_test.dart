@@ -1650,6 +1650,34 @@ void main() {
       },
     );
 
+    test('drained response completes when the listener throws', () async {
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+      final mockListener = MockTrackingHttpClientListener();
+      when(
+        () => mockListener.responseFinished(
+          resourceKey: any(named: 'resourceKey'),
+          response: any(named: 'response'),
+          userAttributes: any(named: 'userAttributes'),
+          error: any(named: 'error'),
+        ),
+      ).thenThrow(_UnprintableError());
+
+      final client = DatadogTrackingHttpClient(
+        mockDatadog,
+        DdHttpTrackingPluginConfiguration(clientListener: mockListener),
+        mockClient,
+      );
+      final request = await client.openUrl('get', url);
+
+      final mockResponse = setupMockClientResponse(200);
+      completer.complete(mockResponse);
+      var response = await request.done;
+      final drained = expectLater(response.drain<void>(), completes);
+      await mockResponse.streamController.close();
+      await drained;
+    });
+
     test(
       'attributes returned from resourceFinished are added to stopResource',
       () async {
