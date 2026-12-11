@@ -642,7 +642,7 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
     } catch (e, st) {
       client.datadogSdk.internalLogger.sendToDatadog(
         '$DatadogTrackingHttpClient encountered an error while attempting '
-        'to report a resource error: $e',
+        'to report a resource error',
         st,
         e.runtimeType.toString(),
       );

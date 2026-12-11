@@ -30,6 +30,13 @@ class MockHttpClientRequest extends Mock implements HttpClientRequest {}
 class MockTrackingHttpClientListener extends Mock
     implements DatadogTrackingHttpClientListener {}
 
+// Thrown by a listener; its toString() also throws, so logging it can't
+// replace the response error.
+class _UnprintableError implements Exception {
+  @override
+  String toString() => throw StateError('toString failed');
+}
+
 class MockHttpClientResponse extends Mock implements HttpClientResponse {
   final StreamController<List<int>> streamController =
       StreamController<List<int>>(sync: true);
@@ -1624,7 +1631,7 @@ void main() {
             userAttributes: any(named: 'userAttributes'),
             error: any(named: 'error'),
           ),
-        ).thenThrow(StateError('listener failed'));
+        ).thenThrow(_UnprintableError());
 
         final client = DatadogTrackingHttpClient(
           mockDatadog,
