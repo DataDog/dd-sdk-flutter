@@ -1,0 +1,27 @@
+{
+  "profiles": {
+    "small": {
+      "env": "bench-small",
+      "client_token_env": "FFE_BENCH_SMALL_CLIENT_TOKEN",
+      "attributes": {"platform": "ios", "app_version": "5.2.0"},
+      "probe": {"key": "<flag key>", "type": "string", "default": ""},
+      "lookups": [
+        {"key": "<boolean flag>", "type": "boolean", "default": false},
+        {"key": "<string flag>", "type": "string", "default": ""},
+        {"key": "<integer flag>", "type": "integer", "default": 0},
+        {"key": "<number flag>", "type": "double", "default": 0},
+        {"key": "<object flag>", "type": "object", "default": {}}
+      ],
+      "workflows": [
+        {
+          "name": "<workflow name>",
+          "key": "<flag key>",
+          "type": "string",
+          "default": "",
+          "context": {"targeting_key": "<key>", "attributes": {}},
+          "expected_variant": "<variant>"
+        }
+      ]
+    }
+  }
+}

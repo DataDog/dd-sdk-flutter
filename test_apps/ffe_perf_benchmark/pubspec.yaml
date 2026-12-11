@@ -1,0 +1,20 @@
+name: ffe_perf_benchmark
+description: Startup and evaluation benchmark for the released Datadog Flags OpenFeature provider.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Pinned to the latest released version on pub.dev.
+  datadog_flags: 1.2.0
+  openfeature_dart_client_sdk: 0.0.1
+  http: ^1.5.0
+
+dev_dependencies:
+  args: ^2.5.0
+  flutter_lints: ">=1.0.0"
