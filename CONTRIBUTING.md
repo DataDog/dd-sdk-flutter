@@ -180,6 +180,91 @@ Test style:
 * Tests that send events to Datadog intake can affect billing. Get a maintainer's
   sign-off before adding one.
 
+### External test data
+
+Some tests read files stored in other repositories, such as shared conformance
+fixtures or golden images. Each set of files, a dataset, is pinned by a lockfile,
+`test_data/<name>.lock.json`, that records the repository and the sha256 of every
+file. The files themselves are copied to the dataset's git-ignored `dest` folder.
+
+Download them before running these tests, and again whenever a lockfile changes,
+for example after switching branches:
+
+```bash
+# from the repository root
+melos test_data:fetch
+```
+
+Files are cached in `.build/test-data`, so fetching again needs no network unless
+a lockfile changed. `melos test_data:verify` checks, offline, that every `dest`
+matches its lockfile.
+
+Tests that need external data are tagged `@Tags(['external-data'])`, and the
+package declares the tag in its `dart_test.yaml`. The `unit_test:*` scripts
+exclude them, so a fresh clone can run the unit tests offline. Run them with
+`melos external_data_test:flutter`. When the data is missing, such a test should
+fail with a message that says to run `melos test_data:fetch`.
+
+The `test_data` tool, `tools/ci/bin/test_data.dart`, takes the names of the
+datasets to work on. Without names, `fetch` and `verify` work on every dataset,
+and `update` on every consumer. Pass names and options to melos after `--`. Run
+`dart tools/ci/bin/test_data.dart help` for every command and option.
+
+#### Updating a dataset
+
+A dataset is one of two kinds:
+
+* **consumer**: another repository owns the files, and the lockfile pins one of
+  its commits and the `source` folder to read. To move to the latest upstream
+  files:
+
+  ```bash
+  melos test_data:update -- <name>
+  ```
+
+  `--ref <ref>` moves to another branch, tag, or commit. To try an upstream
+  branch that isn't pushed, pass `--source <path to a local checkout>`, but push
+  that commit before committing the lockfile, or nobody else can fetch it.
+
+* **producer**: this repository generates the files, such as golden images, and
+  stores them in a shared repository, under `<prefix>/<first hash
+  character>/<sha256>.<extension>`. To upload new or changed files, render all of
+  them into a folder, then run:
+
+  ```bash
+  melos test_data:update -- <name> --from <folder>
+  ```
+
+  This needs write access to the store repository over SSH, and signs the
+  commit it pushes there. It fails if the folder is missing a file of the
+  lockfile, so that rendering only some files can't remove the others: pass
+  `--remove-missing` to remove them on purpose.
+
+Either way, `update` rewrites the lockfile only if a file changed, and fills
+`dest` with the new files. Commit the lockfile with your change.
+
+#### Adding a dataset
+
+1. Add the `dest` folder to a `.gitignore`.
+1. Write `test_data/<name>.lock.json` with an empty `files` object. For a
+   consumer:
+
+   ```json
+   {
+     "repo": "DataDog/ffe-system-test-data",
+     "kind": "consumer",
+     "commit": "<any commit of the repository>",
+     "source": "precomputed-assignments",
+     "dest": "packages/datadog_flags/test/fixtures/precomputed",
+     "files": {}
+   }
+   ```
+
+   For a producer, replace `commit` and `source` with the store's `branch` and
+   the `prefix` folder to store the files in.
+1. Fill `files` with `melos test_data:update -- <name>`, adding `--from <folder>`
+   for a producer.
+
 ## Reviews
 
 You should be able to explain every change in your PR, including code written by

@@ -284,7 +284,7 @@ final class GitBackend implements TestDataBackend {
       final tree = (await git(['write-tree'])).trim();
       final commit = (await git([
         'commit-tree',
-        if (signCommits) '-S',
+        signCommits ? '-S' : '--no-gpg-sign',
         '-p',
         'FETCH_HEAD',
         '-m',
