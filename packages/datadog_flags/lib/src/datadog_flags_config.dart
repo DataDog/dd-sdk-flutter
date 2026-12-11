@@ -9,43 +9,43 @@ import 'package:meta/meta.dart';
 enum DatadogFlagsSite {
   /// Datadog US1 production site.
   us1(
-    'https://preview.ff-cdn.datadoghq.com',
+    'https://compute.ff-cdn.datadoghq.com',
     'https://browser-intake-datadoghq.com',
   ),
 
   /// Datadog US1 staging site.
   us1Staging(
-    'https://preview.ff-cdn.datad0g.com',
+    'https://compute.ff-cdn.datad0g.com',
     'https://browser-intake-datad0g.com',
   ),
 
   /// Datadog US3 production site.
   us3(
-    'https://preview.ff-cdn.us3.datadoghq.com',
+    'https://compute.ff-cdn.us3.datadoghq.com',
     'https://browser-intake-us3-datadoghq.com',
   ),
 
   /// Datadog US5 production site.
   us5(
-    'https://preview.ff-cdn.us5.datadoghq.com',
+    'https://compute.ff-cdn.us5.datadoghq.com',
     'https://browser-intake-us5-datadoghq.com',
   ),
 
   /// Datadog EU1 production site.
   eu1(
-    'https://preview.ff-cdn.datadoghq.eu',
+    'https://compute.ff-cdn.datadoghq.eu',
     'https://browser-intake-datadoghq.eu',
   ),
 
   /// Datadog AP1 production site.
   ap1(
-    'https://preview.ff-cdn.ap1.datadoghq.com',
+    'https://compute.ff-cdn.ap1.datadoghq.com',
     'https://browser-intake-ap1-datadoghq.com',
   ),
 
   /// Datadog AP2 production site.
   ap2(
-    'https://preview.ff-cdn.ap2.datadoghq.com',
+    'https://compute.ff-cdn.ap2.datadoghq.com',
     'https://browser-intake-ap2-datadoghq.com',
   );
 
