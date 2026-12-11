@@ -738,6 +738,49 @@ void main() {
       });
     }
 
+    for (final (method, rumMethod) in [
+      ('options', RumHttpMethod.options),
+      ('propfind', RumHttpMethod.get),
+    ]) {
+      test('tracks a $method request as $rumMethod', () async {
+        final url = Uri.parse('https://test_url/path');
+        setupMockRequest(url);
+
+        await client.openUrl(method, url);
+
+        verify(() => mockClient.openUrl(method, url));
+        verify(
+          () => mockRum.startResource(any(), rumMethod, url.toString(), any()),
+        );
+      });
+    }
+
+    test('failure to start resource sends the request untracked', () async {
+      when(
+        () => mockRum.startResource(any(), any(), any(), any()),
+      ).thenThrow(StateError('start failed'));
+      final url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+      final mockListener = MockTrackingHttpClientListener();
+      final client = DatadogTrackingHttpClient(
+        mockDatadog,
+        DdHttpTrackingPluginConfiguration(clientListener: mockListener),
+        mockClient,
+      );
+
+      final request = await client.openUrl('get', url);
+      final mockResponse = setupMockClientResponse(200);
+      completer.complete(mockResponse);
+      final response = await request.done;
+      response.listen((event) {});
+      await mockResponse.streamController.close();
+
+      verify(() => mockClient.openUrl('get', url));
+      verifyNever(() => mockRum.stopResource(any(), any(), any()));
+      verifyNever(() => mockRum.stopResourceWithErrorInfo(any(), any(), any()));
+      verifyZeroInteractions(mockListener);
+    });
+
     test('error on openUrl stops resource with error', () async {
       const error = SocketException('Mock socket exception');
       when(() => mockClient.openUrl(any(), any())).thenThrow(error);

@@ -23,12 +23,10 @@ import 'rum_long_task_observer.dart';
 
 export 'package:datadog_flutter_plugin_platform_interface/src/rum/rum_enums.dart';
 
-RumHttpMethod rumMethodFromMethodString(String value) {
-  var lowerValue = value.toLowerCase();
-  return RumHttpMethod.values.firstWhere(
-    (e) => e.toString() == 'RumHttpMethod.$lowerValue',
-  );
-}
+/// Returns the [RumHttpMethod] matching [value], ignoring case, or
+/// [RumHttpMethod.get] if there is no match.
+RumHttpMethod rumMethodFromMethodString(String value) =>
+    RumHttpMethod.values.asNameMap()[value.toLowerCase()] ?? RumHttpMethod.get;
 
 RumResourceType resourceTypeFromContentType(ContentType? type) {
   if (type == null) {

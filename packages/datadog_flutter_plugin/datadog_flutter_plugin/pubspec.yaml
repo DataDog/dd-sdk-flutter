@@ -16,7 +16,7 @@ dependencies:
   datadog_flutter_plugin_android: ^1.0.0-preview.1
   datadog_flutter_plugin_ios: ^1.0.0-preview.1
   datadog_flutter_plugin_web: ^1.0.0-preview.1
-  datadog_flutter_plugin_desktop: ^1.0.0-preview.1
+  datadog_flutter_plugin_desktop: ^1.0.0-preview.2
 
 dev_dependencies:
   flutter_test:
