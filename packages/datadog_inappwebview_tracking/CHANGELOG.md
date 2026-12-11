@@ -1,3 +1,16 @@
+## 2.2.0-preview.1
+
+### Breaking Changes
+
+- The minimum supported Dart and Flutter versions are now Dart 3.10 and Flutter 3.38; projects using older SDKs must upgrade before using this version.
+- Cocoapods is no longer supported for iOS integration; apps must build using Swift Package Manager (`--enable-swift-package-manager`) instead.
+- Configuring Datadog now requires a `service` name to be explicitly set; the SDK no longer guesses a default service value.
+
+### Fixes
+
+- On Android, the plugin's native SDK dependency now aligns with the core Datadog plugin's version, preventing `NoSuchMethodError` crashes that could occur at runtime when the versions mismatched.
+- Updates the `flutter_inappwebview` dependency to a newer beta release, fixing compatibility issues with recent Android Gradle Plugin / Gradle versions.
+
 ## 2.1.0
 
 ### Features

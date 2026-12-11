@@ -11,7 +11,7 @@ version "1.0-SNAPSHOT"
 
 buildscript {
     ext.kotlin_version = "2.2.20"
-    ext.datadog_version = "3.16.0"
+    ext.datadog_version = "3.17.0"
 
     repositories {
         google()
@@ -81,6 +81,7 @@ kotlin {
 
 dependencies {
     implementation "com.datadoghq:dd-sdk-android-rum:$datadog_version"
+    implementation "com.datadoghq:dd-sdk-android-internal:$datadog_version"
     implementation "com.datadoghq:dd-sdk-android-logs:$datadog_version"
     implementation "com.datadoghq:dd-sdk-android-ndk:$datadog_version"
 

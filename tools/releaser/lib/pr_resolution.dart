@@ -2,6 +2,12 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'package:json_annotation/json_annotation.dart';
+import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
+
+part 'pr_resolution.g.dart';
+
 /// The PR a contributing commit landed through -- see [resolvePr].
 class ResolvedPr {
   final int number;
@@ -75,4 +81,66 @@ Future<ResolvedPr?> resolvePr(
   }
 
   return searchBySha(sha);
+}
+
+/// A merged PR that `gh pr list --search {sha}` returned for a commit.
+@immutable
+@JsonSerializable(createToJson: false)
+final class PrSearchResult {
+  final int number;
+  final String title;
+  final String baseRefName;
+
+  const PrSearchResult({
+    required this.number,
+    required this.title,
+    required this.baseRefName,
+  });
+
+  factory PrSearchResult.fromJson(Map<String, dynamic> json) =>
+      _$PrSearchResultFromJson(json);
+
+  ResolvedPr get resolved => ResolvedPr(number: number, title: title);
+}
+
+/// Picks the PR in [candidates] that commit [sha] landed through.
+///
+/// PRs in a stack merged from the top share one merge commit, so a search
+/// for any of their commits returns every PR in the stack. The PR whose own
+/// commits ([commitsOf]) include [sha] wins. Release PRs into `main` are
+/// skipped, since they carry every feature commit in the release. When no
+/// candidate lists [sha] (`gh` truncates long commit lists), this falls back
+/// to the first candidate.
+Future<ResolvedPr?> selectPrForSha(
+  Logger logger,
+  String sha,
+  Iterable<PrSearchResult> candidates, {
+  required Future<Set<String>> Function(int number) commitsOf,
+}) async {
+  final eligible = candidates.where((c) => c.baseRefName != 'main').toList();
+  if (eligible.isEmpty) return null;
+  if (eligible.length == 1) return eligible.single.resolved;
+
+  final owners = <PrSearchResult>[];
+  for (final candidate in eligible) {
+    final commits = await commitsOf(candidate.number);
+    if (commits.contains(sha)) owners.add(candidate);
+  }
+  if (owners.length == 1) return owners.single.resolved;
+
+  final numbers = eligible.map((c) => '#${c.number}').join(', ');
+  if (owners.isEmpty) {
+    final fallback = eligible.first;
+    logger.warning(
+      '⚠️ None of $numbers lists commit $sha; crediting #${fallback.number}.',
+    );
+    return fallback.resolved;
+  }
+
+  final first = owners.first;
+  logger.warning(
+    '⚠️ Commit $sha is listed by more than one of $numbers; crediting '
+    '#${first.number}.',
+  );
+  return first.resolved;
 }

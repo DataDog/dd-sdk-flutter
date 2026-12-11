@@ -4,6 +4,7 @@
 
 import 'package:datadog_common_test/datadog_common_test.dart';
 import 'package:datadog_integration_test_app/integration_scenarios/scenario_runner.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -42,11 +43,12 @@ void main() {
       requestLog.addAll(requests);
       rumLog.addAll(requests.expand((r) => r.asRumEvents()));
       final allSessions = RumSessionDecoder.fromEvents(rumLog);
-      return allSessions.isNotEmpty && allSessions.last.visits.length >= 3;
+      return allSessions.isNotEmpty &&
+          allSessions.last.visits.length >= (kIsWeb ? 4 : 3);
     });
 
     final session = RumSessionDecoder.fromEvents(rumLog).last;
-    expect(session.visits.length, 3);
+    expect(session.visits.length, kIsWeb ? 4 : 3);
 
     final view1 = session.visits[0];
     // In some cases, application_start doesn't get associated to the first view
@@ -60,8 +62,13 @@ void main() {
     expect(view1.actionEvents[0 + baseAction].actionType, 'tap');
     expect(view1.actionEvents[0 + baseAction].actionName, 'Download');
 
-    expect(view1.resourceEvents.length, 1);
-    expect(view1.resourceEvents[0].url, 'https://my_url/resource/1');
+    // Web also reports the resources the browser loads.
+    final resourceUrls = [for (final e in view1.resourceEvents) e.url];
+    if (!kIsWeb) {
+      expect(resourceUrls.length, 1);
+    }
+    expect(resourceUrls, contains('https://my_url/resource/1'));
+    expect(resourceUrls, everyElement(isNot(contains('fake_url'))));
 
     expect(view1.errorEvents.length, 1);
     expect(view1.errorEvents[0].resourceUrl, 'https://my_url/resource/2');

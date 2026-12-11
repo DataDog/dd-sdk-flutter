@@ -11,6 +11,9 @@ part 'ai_gateway.g.dart';
 
 const defaultModel = 'claude-sonnet-5';
 
+/// Output token budget per request.
+const defaultMaxTokens = 16384;
+
 /// This tool's AI Gateway feature id, registered via #project-gamma-q-and-a.
 const mlAppId = 'dd-sdk-flutter.releaser.changelog';
 
@@ -37,6 +40,8 @@ class StructuredResponse {
   const StructuredResponse({required this.content, required this.usage});
 }
 
+const _completeStopReasons = {'end_turn', 'stop_sequence'};
+
 /// The Anthropic Messages API response shape the AI Gateway returns --
 /// only the fields this tool reads. Read-only: never re-serialized.
 @JsonSerializable(createToJson: false)
@@ -44,15 +49,41 @@ class AnthropicMessageResponse {
   final String model;
   final List<AnthropicContentBlock> content;
   final AnthropicUsage usage;
+  @JsonKey(name: 'stop_reason')
+  final String? stopReason;
 
   AnthropicMessageResponse({
     required this.model,
     required this.content,
     required this.usage,
+    this.stopReason,
   });
 
   factory AnthropicMessageResponse.fromJson(Map<String, dynamic> json) =>
       _$AnthropicMessageResponseFromJson(json);
+
+  /// The text of the first `text` block of a completed response. Throws a
+  /// [StateError] when the response was cut off (`stop_reason` other than
+  /// `end_turn` or `stop_sequence`) or has no `text` block, naming the block
+  /// types, stop reason and output tokens.
+  String get text {
+    final detail =
+        'stop_reason: ${stopReason ?? 'unknown'}; '
+        'output_tokens: ${usage.outputTokens}';
+    if (stopReason case final reason?
+        when !_completeStopReasons.contains(reason)) {
+      throw StateError('AI Gateway response was incomplete ($detail).');
+    }
+    for (final block in content) {
+      if (block case AnthropicContentBlock(type: 'text', text: final text?)) {
+        return text;
+      }
+    }
+    throw StateError(
+      'AI Gateway response had no "text" content block (got: '
+      '${content.map((b) => b.type).join(', ')}; $detail).',
+    );
+  }
 }
 
 /// One block of a Messages API response's `content` array -- adaptive
@@ -87,6 +118,7 @@ class AnthropicUsage {
 class AnthropicMessageRequest {
   final String model;
   final int maxTokens;
+  final AnthropicThinking thinking;
   final AnthropicOutputConfig outputConfig;
   final List<AnthropicMessage> messages;
 
@@ -95,9 +127,22 @@ class AnthropicMessageRequest {
     required this.maxTokens,
     required this.outputConfig,
     required this.messages,
+    this.thinking = const AnthropicThinking.disabled(),
   });
 
   Map<String, dynamic> toJson() => _$AnthropicMessageRequestToJson(this);
+}
+
+/// The request's `thinking` setting. Thinking is disabled because output is
+/// schema-constrained JSON, and thinking tokens count against `max_tokens`:
+/// a long prompt can spend the whole budget thinking and return no text.
+@JsonSerializable(createFactory: false)
+class AnthropicThinking {
+  final String type;
+
+  const AnthropicThinking.disabled() : type = 'disabled';
+
+  Map<String, dynamic> toJson() => _$AnthropicThinkingToJson(this);
 }
 
 @JsonSerializable(createFactory: false)
@@ -136,7 +181,7 @@ abstract class AiGatewayClient {
     required String prompt,
     required Map<String, dynamic> schema,
     String model = defaultModel,
-    int maxTokens = 4096,
+    int maxTokens = defaultMaxTokens,
   });
 }
 
@@ -171,7 +216,7 @@ class HttpAiGatewayClient implements AiGatewayClient {
     required String prompt,
     required Map<String, dynamic> schema,
     String model = defaultModel,
-    int maxTokens = 4096,
+    int maxTokens = defaultMaxTokens,
   }) async {
     final request = await _httpClient.postUrl(_endpoint);
     request.headers.contentType = ContentType(
@@ -211,16 +256,9 @@ class HttpAiGatewayClient implements AiGatewayClient {
     final message = AnthropicMessageResponse.fromJson(
       jsonDecode(body) as Map<String, dynamic>,
     );
-    final textBlock = message.content.firstWhere(
-      (block) => block.type == 'text',
-      orElse: () => throw StateError(
-        'AI Gateway response had no "text" content block (got: '
-        '${message.content.map((b) => b.type).join(', ')}).',
-      ),
-    );
 
     return StructuredResponse(
-      content: jsonDecode(textBlock.text!) as Map<String, dynamic>,
+      content: jsonDecode(message.text) as Map<String, dynamic>,
       usage: LlmUsage(
         model: message.model,
         inputTokens: message.usage.inputTokens,

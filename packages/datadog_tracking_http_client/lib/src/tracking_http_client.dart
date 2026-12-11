@@ -123,9 +123,12 @@ class DatadogTrackingHttpClient implements HttpClient {
       bool shouldTrack = _shouldTrackUrl(url);
       if (shouldTrack) {
         try {
-          rumKey = uuid.v1();
+          // Assign rumKey only after the resource starts, so that if tracking
+          // throws, the request goes out untracked.
           final rumHttpMethod = rumMethodFromMethodString(method);
-          rum.startResource(rumKey, rumHttpMethod, url.toString());
+          final key = uuid.v1();
+          rum.startResource(key, rumHttpMethod, url.toString());
+          rumKey = key;
         } catch (e, st) {
           datadogSdk.internalLogger.sendToDatadog(
             '$DatadogTrackingHttpClient encountered an error while attempting'
@@ -260,9 +263,8 @@ class DatadogTrackingHttpClient implements HttpClient {
   }
 
   @override
-  Future<HttpClientRequest> delete(String host, int port, String path) {
-    return innerClient.delete(host, port, path);
-  }
+  Future<HttpClientRequest> delete(String host, int port, String path) =>
+      open('delete', host, port, path);
 
   @override
   Future<HttpClientRequest> deleteUrl(Uri url) => _openUrl('delete', url);
@@ -304,7 +306,7 @@ class DatadogTrackingHttpClient implements HttpClient {
 
   @override
   Future<HttpClientRequest> put(String host, int port, String path) =>
-      open('post', host, port, path);
+      open('put', host, port, path);
 
   @override
   Future<HttpClientRequest> putUrl(Uri url) => _openUrl('put', url);
@@ -575,18 +577,27 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
     void Function()? onDone,
     bool? cancelOnError,
   }) {
-    return innerResponse.listen(
-      (List<int> data) {
-        bytesReceived ??= 0;
-        bytesReceived = bytesReceived! + data.length;
-        if (onData == null) {
-          return;
-        }
-        onData.call(data);
-      },
+    // Track the response in a transformer so the resource still finishes when
+    // the subscription's handlers are replaced, as `drain` and `asFuture` do.
+    final trackedResponse =
+        StreamTransformer<List<int>, List<int>>.fromHandlers(
+          handleData: (data, sink) {
+            bytesReceived = (bytesReceived ?? 0) + data.length;
+            sink.add(data);
+          },
+          handleError: (error, stackTrace, sink) {
+            _onError(error, stackTrace);
+            sink.addError(error, stackTrace);
+          },
+          handleDone: (sink) {
+            _onFinish();
+            sink.close();
+          },
+        ).bind(innerResponse);
+    return trackedResponse.listen(
+      onData,
       cancelOnError: cancelOnError,
       onError: (Object e, StackTrace st) {
-        _onError(e, st);
         if (onError == null) {
           return;
         }
@@ -601,12 +612,7 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
           );
         }
       },
-      onDone: () {
-        _onFinish();
-        if (onDone != null) {
-          onDone();
-        }
-      },
+      onDone: onDone,
     );
   }
 
@@ -614,24 +620,33 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
   // error will be sent.
   void _onError(Object error, StackTrace? stackTrace) {
     lastError = error;
-    final rum = client.datadogSdk.rum;
-    if (rumKey != null && rum != null) {
-      var attributes = generateDatadogAttributes(
-        tracingContext,
-        rum.traceSampleRate,
-      );
-      client.configuration.clientListener?.responseFinished(
-        resourceKey: rumKey!,
-        response: this,
-        userAttributes: userAttributes,
-        error: lastError,
-      );
-      attributes = _mergeAttributes(attributes, userAttributes);
-      rum.stopResourceWithErrorInfo(
-        rumKey!,
-        lastError.toString(),
-        client.datadogSdk.resolveErrorType(error),
-        attributes,
+    try {
+      final rum = client.datadogSdk.rum;
+      if (rumKey != null && rum != null) {
+        var attributes = generateDatadogAttributes(
+          tracingContext,
+          rum.traceSampleRate,
+        );
+        client.configuration.clientListener?.responseFinished(
+          resourceKey: rumKey!,
+          response: this,
+          userAttributes: userAttributes,
+          error: lastError,
+        );
+        attributes = _mergeAttributes(attributes, userAttributes);
+        rum.stopResourceWithErrorInfo(
+          rumKey!,
+          lastError.toString(),
+          client.datadogSdk.resolveErrorType(error),
+          attributes,
+        );
+      }
+    } catch (e, st) {
+      client.datadogSdk.internalLogger.sendToDatadog(
+        '$DatadogTrackingHttpClient encountered an error while attempting '
+        'to report a resource error',
+        st,
+        e.runtimeType.toString(),
       );
     }
   }
@@ -676,7 +691,7 @@ class _DatadogTrackingHttpResponse extends Stream<List<int>>
     } catch (e, st) {
       client.datadogSdk.internalLogger.sendToDatadog(
         '$DatadogTrackingHttpClient encountered an error while attempting '
-        ' to finish a resource: $e',
+        ' to finish a resource',
         st,
         e.runtimeType.toString(),
       );

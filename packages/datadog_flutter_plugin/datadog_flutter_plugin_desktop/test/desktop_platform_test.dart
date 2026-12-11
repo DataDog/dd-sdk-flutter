@@ -66,6 +66,12 @@ void main() {
     originalRumPlatform = DdRumPlatform.instance;
     sdk = MockSdkFfi();
     platform = DatadogDesktopPlatform(sdk);
+    when(
+      () => sdk.dd_core_config_create(any(), any(), any()),
+    ).thenReturn(ffi.Pointer<dd_core_config_t>.fromAddress(0x4000));
+    when(
+      () => sdk.dd_rum_config_create(any()),
+    ).thenReturn(ffi.Pointer<dd_rum_config_t>.fromAddress(0x5000));
     when(() => sdk.dd_core_create(any(), any())).thenReturn(core);
     when(() => sdk.dd_logging_init(any())).thenReturn(logging);
     when(() => sdk.dd_rum_init(any(), any())).thenReturn(rum);
@@ -396,14 +402,32 @@ void main() {
       verifyNever(() => sdk.dd_core_add_account_extra_info(any(), any()));
     });
 
-    test('flushAndDeinitialize stops, then destroys the core', () async {
+    test('flushAndDeinitialize destroys features, then stops and destroys the '
+        'core', () async {
       await platform.flushAndDeinitialize();
 
       verifyInOrder([
+        () => sdk.dd_logging_destroy(logging),
+        () => sdk.dd_rum_destroy(rum),
         () => sdk.dd_core_stop(core),
         () => sdk.dd_core_destroy(core),
       ]);
     });
+
+    test(
+      'feature deinitialize after flushAndDeinitialize is a no-op',
+      () async {
+        final logs = DdLogsPlatform.instance;
+        final rumPlatform = DdRumPlatform.instance;
+        await platform.flushAndDeinitialize();
+
+        await logs.deinitialize();
+        await rumPlatform.deinitialize();
+
+        verify(() => sdk.dd_logging_destroy(logging)).called(1);
+        verify(() => sdk.dd_rum_destroy(rum)).called(1);
+      },
+    );
 
     test('flushAndDeinitialize is safe to call twice', () async {
       await platform.flushAndDeinitialize();

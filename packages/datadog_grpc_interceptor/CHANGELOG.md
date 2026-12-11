@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0-preview.1
+
+### Breaking Changes
+
+- This package now requires Dart 3.10 and Flutter 3.38 or higher.
+
+### Features
+
+- You can now disable propagation of tracing baggage headers (`session.id`, `user.id`, and `account.id`) in gRPC requests, which is useful in environments with strict CSP/CORS restrictions.
+
+### Fixes
+
+- gRPC errors now report a stable `error.type` even in obfuscated builds, so grouping, facets, and monitors based on `error.type` no longer change on every build.
+
 ## 2.1.0
 
 ### Features

@@ -18,6 +18,7 @@ import 'desktop_data_directory.dart';
 import 'ffi_bindings.dart';
 import 'logs_desktop_platform.dart';
 import 'native_char.dart';
+import 'plugin_shim.dart';
 import 'rum_desktop_platform.dart';
 
 const String _kIsolatePortName = 'dd_flutter_desktop_sdk';
@@ -34,12 +35,14 @@ class _DesktopIsolateAttachResponse {
   final int coreAddress;
   final int loggingAddress;
   final int rumAddress;
+  final int rumContextAddress;
 
   const _DesktopIsolateAttachResponse({
     required this.isolateAttachResponse,
     required this.coreAddress,
     required this.loggingAddress,
     required this.rumAddress,
+    required this.rumContextAddress,
   });
 }
 
@@ -54,16 +57,25 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
   RootIsolateToken? _rootIsolateToken;
   CapturedConfiguration? _capturedConfig;
 
-  // Kept alive so the C shim's function pointer remains valid for the SDK's lifetime.
-  ffi.NativeCallable<_DiagnosticCallbackNative>? _diagnosticCallable;
+  final PluginShim Function() _openShim;
+  PluginShim? _shim;
 
-  DatadogDesktopPlatform(this._sdk);
+  // Kept alive so the C shim's function pointer remains valid for the SDK's lifetime.
+  ffi.NativeCallable<DiagnosticListenerNative>? _diagnosticCallable;
+
+  // The shim's cache of the latest RUM context, which the C SDK writes to from
+  // its own threads. Only the isolate that created it destroys it.
+  ffi.Pointer<DdFlutterRumContext>? _rumContext;
+  bool _ownsRumContext = false;
+
+  /// Creates the platform. [openShim] loads the plugin's native shim library,
+  /// and defaults to [PluginShim.open].
+  DatadogDesktopPlatform(this._sdk, {PluginShim Function()? openShim})
+    : _openShim = openShim ?? PluginShim.open;
 
   @override
   String? getSuggestedDesktopDataDirectory(String applicationName) =>
       suggestDesktopDataDirectory(applicationName);
-
-  ffi.DynamicLibrary? _pluginLib;
 
   @override
   Future<PlatformInitializationResult> initialize(
@@ -100,46 +112,38 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
       storagePath = normalized;
     }
 
+    final shim = _loadShim(internalLogger);
+
     _core = using((arena) {
-      final cfg = arena<dd_core_config>();
-      _sdk.dd_core_config_init(
-        cfg,
+      final cfg = _sdk.dd_core_config_create(
         configuration.clientToken.toNativeChar(allocator: arena),
         configuration.service.toNativeChar(allocator: arena),
         configuration.env.toNativeChar(allocator: arena),
       );
+      try {
+        // Although `flutter run` will output stderr under normal conditions, it
+        // will not forward that output to other processes (like `flutter test`)
+        // or to IDEs. For that reason we override the diagnostic output of the C++
+        // SDK and set the threshold to match the SDK verbosity at initialization time.
+        _sdk.dd_core_config_set_diagnostic_threshold(
+          cfg,
+          _verbosityToC(internalLogger.sdkVerbosity),
+        );
 
-      // Although `flutter run` will output stderr under normal conditions, it
-      // will not forward that output to other processes (like `flutter test`)
-      // or to IDEs. For that reason we override the diagnostic output of the C++
-      // SDK and set the threshold to match the SDK verbosity at initialization time.
-      _sdk.dd_core_config_set_diagnostic_threshold(
-        cfg,
-        _verbosityToC(internalLogger.sdkVerbosity),
-      );
-
-      // Don't bother overriding diagnostic output outside of kDebugMode, as we don't
-      // want t to print outside of debug mode.
-      if (kDebugMode) {
-        _pluginLib = _openPluginLibrary(internalLogger);
-        if (_pluginLib case final pluginLib?) {
+        // Don't bother overriding diagnostic output outside of kDebugMode, as we don't
+        // want t to print outside of debug mode.
+        if (kDebugMode && shim != null) {
           try {
-            _pluginFree = pluginLib
-                .lookupFunction<_DdFlutterFreeNative, _DdFlutterFreeDart>(
-                  'dd_flutter_free',
-                );
+            _pluginFree = shim.free;
             _diagnosticCallable =
-                ffi.NativeCallable<_DiagnosticCallbackNative>.listener(
+                ffi.NativeCallable<DiagnosticListenerNative>.listener(
                   _onDiagnostic,
                 );
-            pluginLib.lookupFunction<_SetListenerNative, _SetListenerDart>(
-              'dd_flutter_set_diagnostic_listener',
-            )(_diagnosticCallable!.nativeFunction);
-            final handler = pluginLib
-                .lookup<ffi.NativeFunction<_DiagnosticHandlerNative>>(
-                  'dd_flutter_diagnostic_handler',
-                );
-            _sdk.dd_core_config_set_diagnostic_handler(cfg, handler);
+            shim.setDiagnosticListener(_diagnosticCallable!.nativeFunction);
+            _sdk.dd_core_config_set_diagnostic_handler(
+              cfg,
+              shim.diagnosticHandler,
+            );
           } catch (e, st) {
             internalLogger.warn("Could not setup SDK diagnostic logging.");
             internalLogger.sendToDatadog(
@@ -149,81 +153,83 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
             );
           }
         }
-      }
 
-      _sdk.dd_core_config_set_site(cfg, _siteToC(configuration.site));
+        _sdk.dd_core_config_set_site(cfg, _siteToC(configuration.site));
 
-      if (storagePath != null) {
-        _sdk.dd_core_config_set_application_storage_path(
-          cfg,
-          storagePath.toNativeChar(allocator: arena),
-        );
-      }
+        if (storagePath != null) {
+          _sdk.dd_core_config_set_application_storage_path(
+            cfg,
+            storagePath.toNativeChar(allocator: arena),
+          );
+        }
 
-      final additionalConfig = configuration.additionalConfig;
+        final additionalConfig = configuration.additionalConfig;
 
-      final source = additionalConfig[DatadogConfigKey.source] as String?;
-      if (source != null) {
-        _sdk.dd_core_config_internal_set_source(
-          cfg,
-          source.toNativeChar(allocator: arena),
-        );
-      }
-      final sdkVersion =
-          additionalConfig[DatadogConfigKey.sdkVersion] as String?;
-      if (sdkVersion != null) {
-        _sdk.dd_core_config_internal_set_sdk_version(
-          cfg,
-          sdkVersion.toNativeChar(allocator: arena),
-        );
-      }
-      final version =
-          configuration.versionTag ??
-          additionalConfig[DatadogConfigKey.version] as String?;
-      if (version != null) {
-        _sdk.dd_core_config_set_version(
-          cfg,
-          version.toNativeChar(allocator: arena),
-        );
-      }
-      final variant =
-          configuration.flavor ??
-          additionalConfig[DatadogConfigKey.variant] as String?;
-      if (variant != null) {
-        _sdk.dd_core_config_set_variant(
-          cfg,
-          variant.toNativeChar(allocator: arena),
-        );
-      }
-      if (configuration.batchSize != null) {
-        _sdk.dd_core_config_set_batch_size(
-          cfg,
-          _batchSizeToC(configuration.batchSize!),
-        );
-      }
-      if (configuration.uploadFrequency != null) {
-        _sdk.dd_core_config_set_upload_frequency(
-          cfg,
-          _uploadFreqToC(configuration.uploadFrequency!),
-        );
-      }
-      if (configuration.batchProcessingLevel != null) {
-        _sdk.dd_core_config_set_batch_processing_level(
-          cfg,
-          _batchLevelToC(configuration.batchProcessingLevel!),
-        );
-      }
-      final customEndpoint =
-          configuration.rumConfiguration?.customEndpoint ??
-          configuration.loggingConfiguration?.customEndpoint;
-      if (customEndpoint != null) {
-        _sdk.dd_core_config_internal_set_custom_endpoint_url(
-          cfg,
-          _toEndpointBase(customEndpoint).toNativeChar(allocator: arena),
-        );
-      }
+        final source = additionalConfig[DatadogConfigKey.source] as String?;
+        if (source != null) {
+          _sdk.dd_core_config_internal_set_source(
+            cfg,
+            source.toNativeChar(allocator: arena),
+          );
+        }
+        final sdkVersion =
+            additionalConfig[DatadogConfigKey.sdkVersion] as String?;
+        if (sdkVersion != null) {
+          _sdk.dd_core_config_internal_set_sdk_version(
+            cfg,
+            sdkVersion.toNativeChar(allocator: arena),
+          );
+        }
+        final version =
+            configuration.versionTag ??
+            additionalConfig[DatadogConfigKey.version] as String?;
+        if (version != null) {
+          _sdk.dd_core_config_set_version(
+            cfg,
+            version.toNativeChar(allocator: arena),
+          );
+        }
+        final variant =
+            configuration.flavor ??
+            additionalConfig[DatadogConfigKey.variant] as String?;
+        if (variant != null) {
+          _sdk.dd_core_config_set_variant(
+            cfg,
+            variant.toNativeChar(allocator: arena),
+          );
+        }
+        if (configuration.batchSize != null) {
+          _sdk.dd_core_config_set_batch_size(
+            cfg,
+            _batchSizeToC(configuration.batchSize!),
+          );
+        }
+        if (configuration.uploadFrequency != null) {
+          _sdk.dd_core_config_set_upload_frequency(
+            cfg,
+            _uploadFreqToC(configuration.uploadFrequency!),
+          );
+        }
+        if (configuration.batchProcessingLevel != null) {
+          _sdk.dd_core_config_set_batch_processing_level(
+            cfg,
+            _batchLevelToC(configuration.batchProcessingLevel!),
+          );
+        }
+        final customEndpoint =
+            configuration.rumConfiguration?.customEndpoint ??
+            configuration.loggingConfiguration?.customEndpoint;
+        if (customEndpoint != null) {
+          _sdk.dd_core_config_internal_set_custom_endpoint_url(
+            cfg,
+            _toEndpointBase(customEndpoint).toNativeChar(allocator: arena),
+          );
+        }
 
-      return _sdk.dd_core_create(cfg, _consentToC(trackingConsent));
+        return _sdk.dd_core_create(cfg, _consentToC(trackingConsent));
+      } finally {
+        _sdk.dd_core_config_destroy(cfg);
+      }
     });
 
     if (_core == null || _core!.address == 0) {
@@ -236,30 +242,48 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
     // Features must be registered BEFORE dd_core_start.
     ffi.Pointer<dd_logging>? logging;
     ffi.Pointer<dd_rum>? rum;
+    ffi.Pointer<DdFlutterRumContext>? rumContext;
 
     if (configuration.loggingConfiguration != null) {
       logging = _sdk.dd_logging_init(_core!);
     }
 
     if (configuration.rumConfiguration case final rumConfig?) {
-      rum = using((arena) {
-        final cfg = arena<dd_rum_config>();
-        _sdk.dd_rum_config_init(
-          cfg,
+      final receiver = shim?.createContextReceiver(internalLogger);
+      rum = using<ffi.Pointer<dd_rum>>((arena) {
+        final cfg = _sdk.dd_rum_config_create(
           rumConfig.applicationId.toNativeChar(allocator: arena),
         );
-        if (rumConfig.sessionSamplingRate != 100.0) {
-          _sdk.dd_rum_config_set_session_sample_rate(
+        try {
+          if (rumConfig.sessionSamplingRate != 100.0) {
+            _sdk.dd_rum_config_set_session_sample_rate(
+              cfg,
+              rumConfig.sessionSamplingRate.toDouble(),
+            );
+          }
+          _sdk.dd_rum_config_set_track_anonymous_user(
             cfg,
-            rumConfig.sessionSamplingRate.toDouble(),
+            rumConfig.trackAnonymousUser,
           );
+          if (receiver != null) {
+            _sdk.dd_rum_config_set_context_receiver(cfg, receiver.function);
+            _sdk.dd_rum_config_set_context_receiver_userdata(
+              cfg,
+              receiver.cache.cast(),
+            );
+          }
+          return _sdk.dd_rum_init(_core!, cfg);
+        } finally {
+          _sdk.dd_rum_config_destroy(cfg);
         }
-        _sdk.dd_rum_config_set_track_anonymous_user(
-          cfg,
-          rumConfig.trackAnonymousUser,
-        );
-        return _sdk.dd_rum_init(_core!, cfg);
       });
+      if (receiver != null) {
+        if (rum.address == 0) {
+          shim?.rumContextDestroy(receiver.cache);
+        } else {
+          rumContext = receiver.cache;
+        }
+      }
     }
 
     if (!_sdk.dd_core_start(_core!)) {
@@ -274,6 +298,9 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
       }
       _sdk.dd_core_destroy(_core!);
       _core = null;
+      if (rumContext != null) {
+        shim?.rumContextDestroy(rumContext);
+      }
       _closeDiagnosticCallable();
       return PlatformInitializationResult(logs: false, rum: false);
     }
@@ -289,6 +316,8 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
 
     if (rum != null && rum.address != 0) {
       _rum = rum;
+      _rumContext = rumContext;
+      _ownsRumContext = rumContext != null;
       DdRumPlatform.instance = DdRumDesktopPlatform(_sdk, rum);
       rumEnabled = true;
     }
@@ -334,6 +363,7 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
         coreAddress: _core?.address ?? 0,
         loggingAddress: _logging?.address ?? 0,
         rumAddress: _rum?.address ?? 0,
+        rumContextAddress: _rumContext?.address ?? 0,
       ),
     );
   }
@@ -377,11 +407,26 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
       DdRumPlatform.instance = DdRumDesktopPlatform(_sdk, _rum!);
     }
 
+    if (response.rumContextAddress != 0 && _loadShim(_internalLogger) != null) {
+      _rumContext = ffi.Pointer<DdFlutterRumContext>.fromAddress(
+        response.rumContextAddress,
+      );
+    }
+
     return response.isolateAttachResponse;
   }
 
   @override
-  DatadogContext? getContext() => null;
+  DatadogContext? getContext() {
+    final rumContext = _rumContext;
+    if (rumContext == null) return null;
+    try {
+      return _shim?.readRumContext(rumContext);
+    } catch (e) {
+      _internalLogger?.warn('Could not read the RUM context: $e');
+      return null;
+    }
+  }
 
   @override
   Future<void> setSdkVerbosity(CoreLoggerLevel verbosity) async {
@@ -496,11 +541,20 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
   Future<void> flushAndDeinitialize() async {
     final core = _core;
     if (core == null) return;
+    // Feature handles reference the core, so they are destroyed before it.
+    await DdLogsPlatform.instance.deinitialize();
+    await DdRumPlatform.instance.deinitialize();
     _sdk.dd_core_stop(core);
     _sdk.dd_core_destroy(core);
+    // The C SDK doesn't call the context receiver after dd_core_stop returns.
+    if (_rumContext case final rumContext? when _ownsRumContext) {
+      _shim?.rumContextDestroy(rumContext);
+    }
     _core = null;
     _logging = null;
     _rum = null;
+    _rumContext = null;
+    _ownsRumContext = false;
     _closeDiagnosticCallable();
     IsolateNameServer.removePortNameMapping(_kIsolatePortName);
     _isolateConfigPort?.close();
@@ -611,46 +665,26 @@ class DatadogDesktopPlatform extends DatadogSdkPlatform {
     }
   }
 
-  static ffi.DynamicLibrary? _openPluginLibrary(InternalLogger internalLogger) {
+  /// Returns the plugin's native shim, loading it on first use. Returns `null`
+  /// if it can't be loaded.
+  PluginShim? _loadShim(InternalLogger? internalLogger) {
+    if (_shim case final shim?) return shim;
     try {
-      const String pluginLibraryName = "datadog_flutter_plugin_desktop_plugin";
-      final lib = Platform.isWindows
-          ? ffi.DynamicLibrary.open("$pluginLibraryName.dll")
-          : ffi.DynamicLibrary.open("lib$pluginLibraryName.so");
-      return lib;
+      return _shim = _openShim();
     } catch (e, st) {
-      internalLogger.warn(
-        "Could not find desktop plugin library to initialize SDK diagnostic logging.",
+      internalLogger?.warn(
+        'Could not load the desktop plugin library. SDK diagnostic logging and '
+        'RUM context for distributed tracing are unavailable.',
       );
-      internalLogger.sendToDatadog(
-        "Could not find desktop plugin library to initialize SDK diagnostic logging: $e",
+      internalLogger?.sendToDatadog(
+        'Could not load the desktop plugin library: $e',
         st,
         e.runtimeType.toString(),
       );
+      return null;
     }
-    return null;
   }
 }
-
-// FFI typedefs
-typedef _DiagnosticCallbackNative =
-    ffi.Void Function(ffi.Int32, ffi.Pointer<ffi.Char>);
-
-typedef _DdFlutterFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
-typedef _DdFlutterFreeDart = void Function(ffi.Pointer<ffi.Void>);
-
-typedef _SetListenerNative =
-    ffi.Void Function(
-      ffi.Pointer<ffi.NativeFunction<_DiagnosticCallbackNative>>,
-    );
-typedef _SetListenerDart =
-    void Function(ffi.Pointer<ffi.NativeFunction<_DiagnosticCallbackNative>>);
-
-typedef _DiagnosticHandlerNative =
-    ffi.Void Function(
-      ffi.Pointer<dd_diagnostic_message_t>,
-      ffi.Pointer<ffi.Void>,
-    );
 
 // Holds the dd_flutter_free function from the plugin shim DLL.
 // Set before _diagnosticCallable is created; read by the top-level _onDiagnostic.
