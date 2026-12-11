@@ -199,12 +199,6 @@ Files are cached in `.build/test-data`, so fetching again needs no network unles
 a lockfile changed. `melos test_data:verify` checks, offline, that every `dest`
 matches its lockfile.
 
-Tests that need external data are tagged `@Tags(['external-data'])`, and the
-package declares the tag in its `dart_test.yaml`. The `unit_test:*` scripts
-exclude them, so a fresh clone can run the unit tests offline. Run them with
-`melos external_data_test:flutter`. When the data is missing, such a test should
-fail with a message that says to run `melos test_data:fetch`.
-
 The `test_data` tool, `tools/ci/bin/test_data.dart`, takes the names of the
 datasets to work on. Without names, `fetch` and `verify` work on every dataset,
 and `update` on every consumer. Pass names and options to melos after `--`. Run
