@@ -1,9 +1,23 @@
 # Changelog
 
+## 3.4.0-preview.1
+
+### Breaking Changes
+
+- The minimum supported Dart and Flutter versions are now Dart 3.10 and Flutter 3.38; projects using older versions will need to upgrade before updating `datadog_webview_tracking`.
+- CocoaPods is no longer supported on iOS; projects must build using Swift Package Manager (`--enable-swift-package-manager`) instead.
+
+### Features
+
+- WebView content tracked with `DatadogWebviewTracking` is now captured as part of Flutter Session Replay on both iOS and Android, so the WebView's area is no longer blank in replays of Flutter-only apps.
+
+### Fixes
+
+- On Android, the WebView tracking plugin now aligns its native `dd-sdk-android` dependency version with the core Datadog SDK plugin, preventing runtime `NoSuchMethodError` crashes caused by version mismatches when used alongside the core plugin.
+
 ## 3.3.0
 
-Note - this package's version was bumped a minor version despite having breaking changes. This is because all of the breaking changes are new minimum required versions.
-The dependency on Datadog's v4 previews and the Dart version solver will prevent an accidental upgrade to this version.
+**Note**: This release is a minor version bump even though it contains breaking changes, because the only breaking changes are new minimum required versions. The dependency on the Datadog Flutter Plugin v4 previews and the Dart version solver prevent an accidental upgrade to this version.
 
 ### Breaking Changes
 

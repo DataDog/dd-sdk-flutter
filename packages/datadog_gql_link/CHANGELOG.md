@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.0-preview.1
+
+### Breaking Changes
+
+- The minimum supported Dart SDK is now 3.10 and the minimum supported Flutter SDK is now 3.38.
+
+### Features
+
+- Adds support for disabling propagation of tracing baggage headers (session.id, user.id, account.id) alongside existing distributed tracing headers, useful for avoiding CSP/CORS issues on web.
+
+### Fixes
+
+- GraphQL errors now report a stable `error.type` even in obfuscated builds, so grouping, facets, and monitors based on `error.type` no longer change on every build.
+- Resource errors reported via `addError` without an explicit `errorType` now use a resolved, meaningful error type for known GraphQL exceptions instead of a generic default, which may change grouping for those errors.
+
 ## 2.2.0
 
 ### Features

@@ -1,18 +1,41 @@
 # Changelog
 
+## 4.0.0-preview.2
+
+### Breaking Changes
+
+- iOS integration no longer supports Cocoapods; apps must now build using Swift Package Manager (`--enable-swift-package-manager`) instead.
+
+### Features
+
+- WebView content embedded in Flutter apps (via the Browser SDK) is now captured as part of Flutter Session Replay on both iOS and Android, so the WebView's area is rendered in the session replay player instead of appearing empty.
+- Added `DatadogSdk.addErrorTypeResolver` and `resolveErrorType`, letting apps and integrations register resolvers that keep `error.type` stable across obfuscated (`--obfuscate`) builds instead of relying on minified `runtimeType` names.
+- Added the ability to disable propagation of baggage headers (such as `session.id`, `user.id`, and `account.id`) during distributed tracing, which is useful when strict CSP or CORS policies would otherwise reject these headers.
+- On Web, RUM event mappers configured on `DatadogRumConfiguration` (`viewEventMapper`, `actionEventMapper`, `resourceEventMapper`, `errorEventMapper`, and `longTaskEventMapper`) are now applied before events leave the browser, matching existing mobile behavior.
+- `RumHttpMethod` now supports `trace`, `options`, and `connect`, matching what the native iOS and Android SDKs track.
+- `ResourceHeadersExtractor` now captures the `cf-cache-status` and `x-vercel-cache` response headers by default.
+
+### Fixes
+
+- `error.type` for errors reported via resource errors or `addError` is now resolved consistently in obfuscated builds, preventing grouping, facets, and monitors based on `error.type` from breaking due to build-to-build name minification.
+- `addError` calls without an explicit `errorType` now report a resolved type for common known exceptions instead of a platform-specific default (`UnknownError` on web, none on mobile), which may change how such errors are grouped.
+- Fixed an issue where `DatadogTrackingHttpClient` could report a resource as stopped without ever having started it, which previously caused `DatadogClient` and `DatadogDioInterceptor` to skip tracking for certain requests.
+- HTTP requests using methods not recognized by `RumHttpMethod` (such as `OPTIONS`) no longer cause a crash; they are now tracked as `GET` requests instead.
+- Fixed RUM event parsing on Web, where missing fields in browser-captured events could previously cause parsing errors.
+
 ## 4.0.0-preview.1
 
 ### Breaking Changes
 
 - Raises the minimum required versions to Dart 3.10 and Flutter 3.38; projects on older versions must upgrade before using this release.
-- Configuring Datadog now requires a `service` name to be explicitly set; previously-used fallback or guessed values (such as the executable name on Desktop) are no longer used.
+- Configuring Datadog now requires a `service` name to be explicitly set; previously used fallback or guessed values (such as the executable name on Desktop) are no longer used.
 - The `featureOperations` API has been renamed to `operations` to match the updated native SDK naming; update any code referencing `featureOperations`.
 - The web platform now requires the v7 Browser SDK; update your `index.html` to load the v7 CDN scripts as described in the migration guide.
 
 ### Features
 
 - Added macOS support, powered by `dd-sdk-ios` through shared Darwin platform code with iOS.
-- Added Windows and Linux support via a new `datadog_flutter_desktop` package built on `dd-sdk-cpp`.
+- Added Windows and Linux support through a new `datadog_flutter_plugin_desktop` package built on `dd-sdk-cpp`.
 - Added support for specifying a custom data directory on Desktop platforms, along with a new `getSuggestedDesktopDataDirectory` helper for choosing an OS-appropriate default; a warning is now logged if the current working directory is used, since this is unsuitable for production apps.
 
 ## 3.7.0
