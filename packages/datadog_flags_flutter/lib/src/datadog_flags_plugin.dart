@@ -176,6 +176,7 @@ class DatadogFlagsPlugin extends DatadogPlugin {
       store: _flagsConfiguration.store,
       dateProvider: _flagsConfiguration.dateProvider,
       flagSelection: _flagsConfiguration.flagSelection,
+      refetchAfter: _flagsConfiguration.refetchAfter,
     );
   }
 

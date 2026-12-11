@@ -192,6 +192,8 @@ application ID, service, and version. The environment is sent as `dd_env`.
   key patterns. Stored assignments are restored only under the same selection.
   After the selection the SDK sends is added, changed, or removed, clients
   start without stored assignments until the next successful fetch.
+- `refetchAfter` to use recent assignments without a request. See
+  [Reuse recent assignments](#reuse-recent-assignments).
 
 The store loads a `FlagsData` snapshot only when its context and configuration
 scope match the request. The scope is a digest of the site, environment, and client
@@ -220,6 +222,38 @@ records successes, defaults, and errors when assignments are active. Evaluations
 without active assignments return `ErrorCode.providerNotReady` and are not recorded.
 The provider does not implement
 OpenFeature `track()`. Do not use it in place of Datadog exposure telemetry.
+
+## Reuse recent assignments
+
+By default, the SDK requests assignments on each initialization and each context
+change. To send fewer requests, set `refetchAfter`:
+
+```dart
+final provider = DatadogProvider.fromConfiguration(
+  DatadogFlagsConfiguration(
+    datadogConfig: datadogConfig,
+    store: myStore,
+    refetchAfter: const Duration(minutes: 5),
+  ),
+);
+```
+
+On initialization and on a context change, the SDK looks for assignments for
+exactly the same evaluation context. If these assignments were fetched less than
+`refetchAfter` ago, the SDK uses them as ready and sends no request. Otherwise,
+it requests assignments as usual.
+
+- The age counts from the time the SDK fetched the assignments. Assignments with
+  a fetch time in the future are requested again.
+- The SDK does not refresh assignments in the background.
+- While the assignments are younger than `refetchAfter`, a context change to the
+  same context does not update them. Call `refresh()` to request assignments.
+- After a strict load fails for the current context, the next load for that
+  context requests assignments.
+- `DatadogProvider` finds recent assignments only in the `store`. Without a
+  store, `refetchAfter` has no effect for the provider.
+
+The default, `Duration.zero`, always requests assignments.
 
 ## Evaluate without recording
 

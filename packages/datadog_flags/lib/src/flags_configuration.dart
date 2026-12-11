@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 
 import 'datadog_flags_config.dart';
+import 'datadog_openfeature_provider.dart';
 import 'flags_client.dart';
 import 'flag_selection.dart';
 import 'flags_error.dart';
@@ -107,6 +108,32 @@ final class DatadogFlagsConfiguration {
   /// When omitted, every flag is loaded.
   final FlagSelection? flagSelection;
 
+  /// Age under which a client uses recent assignments and sends no request.
+  ///
+  /// On initialization and on each context change, the client looks for
+  /// assignments for exactly the same evaluation context: first the
+  /// assignments it holds, then the assignments in [store]. If these
+  /// assignments were fetched less than [refetchAfter] ago, the client uses
+  /// them as ready and does not request assignments. Otherwise it requests
+  /// assignments as usual.
+  ///
+  /// The age counts from [FlagsData.date]. Assignments with a date in the
+  /// future are always requested again. The client does not refresh
+  /// assignments in the background and does not start a refetch timer.
+  ///
+  /// While assignments are younger than this age, initializing again with the
+  /// same context does not update them. [DatadogProvider.refresh] always
+  /// requests assignments. After a strict load fails for the current context,
+  /// the next load for that context always requests assignments.
+  ///
+  /// [DatadogProvider] creates a client for each context change, so it finds
+  /// recent assignments only in [store]. Without a store, this option has no
+  /// effect for the provider.
+  ///
+  /// The default, [Duration.zero], always requests assignments. Negative
+  /// values also always request assignments.
+  final Duration refetchAfter;
+
   /// Creates SDK runtime configuration.
   const DatadogFlagsConfiguration({
     this.customFlagsEndpoint,
@@ -122,6 +149,7 @@ final class DatadogFlagsConfiguration {
     this.store,
     this.dateProvider = DateTime.now,
     this.flagSelection,
+    this.refetchAfter = Duration.zero,
   }) : _evaluationFlushInterval = evaluationFlushInterval;
 
   /// Flush interval coerced to the same 1s-60s bounds used by the iOS and

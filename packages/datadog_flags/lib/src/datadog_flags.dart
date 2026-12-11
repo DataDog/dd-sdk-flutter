@@ -70,6 +70,7 @@ class DatadogFlags {
     _httpClient = customHttpClient ?? http.Client();
     _ownsHttpClient = customHttpClient == null;
     _configuration = configuration;
+    warnRefetchAfter(configuration);
     sharedClient();
   }
 

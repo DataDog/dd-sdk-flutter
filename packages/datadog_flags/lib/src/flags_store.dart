@@ -111,7 +111,8 @@ class FlagsData {
           (key, value) => MapEntry(key, value.toJson()),
         ),
       'context': context.toJson(),
-      'date': date.toIso8601String(),
+      // UTC keeps the stored instant when the time zone changes.
+      'date': date.toUtc().toIso8601String(),
       if (scope != null) 'scope': scope,
       if (obfuscation != null) ...{
         'obfuscated': true,
