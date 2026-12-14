@@ -82,7 +82,11 @@ Future<FetchResult> fetchDataset(
   }
   for (final path in stale) {
     if (lockfile.files[path] case final hash?) {
-      await cache.copyTo(hash, File(local(path)));
+      final target = local(path);
+      if (FileSystemEntity.isDirectorySync(target)) {
+        Directory(target).deleteSync(recursive: true);
+      }
+      await cache.copyTo(hash, File(target));
     }
   }
 

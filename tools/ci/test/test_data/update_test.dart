@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:ci_helpers/test_data/backend.dart';
 import 'package:ci_helpers/test_data/blob_cache.dart';
+import 'package:ci_helpers/test_data/fetch.dart';
 import 'package:ci_helpers/test_data/lockfile.dart';
 import 'package:ci_helpers/test_data/update.dart';
 import 'package:mocktail/mocktail.dart';
@@ -128,6 +129,23 @@ void main() {
     expect(result.isChanged, isFalse);
     expect(result.current.commit, oldCommit);
     expect(result.describe('flags'), 'flags: up to date at aaaaaaa');
+    expect(lockfileFile().readAsStringSync(), lockfile.encode());
+  });
+
+  test('fills the dest when no file changed', () async {
+    serve({'a.json': 'a'});
+
+    await update(consumerOf({'a.json': 'a'}));
+
+    expect(File(p.join(root.path, dest, 'a.json')).readAsStringSync(), 'a');
+  });
+
+  test('keeps the lockfile when the dest cannot be filled', () async {
+    serve({'a.json': 'new'});
+    File(p.join(root.path, '.gitignore')).writeAsStringSync('');
+    final lockfile = consumerOf({'a.json': 'old'});
+
+    await expectLater(update(lockfile), throwsA(isA<FetchException>()));
     expect(lockfileFile().readAsStringSync(), lockfile.encode());
   });
 
@@ -306,6 +324,14 @@ void main() {
           message: any(named: 'message'),
         ),
       );
+    });
+
+    test('fills the dest when the rendered files match', () async {
+      render({'a.png': 'a'});
+
+      await updateFrom(producerOf({'a.png': 'a'}));
+
+      expect(File(p.join(root.path, dest, 'a.png')).readAsStringSync(), 'a');
     });
 
     test('refuses to drop files missing from the rendered folder', () async {

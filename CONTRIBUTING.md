@@ -192,6 +192,7 @@ for example after switching branches:
 
 ```bash
 # from the repository root
+(cd tools/ci && dart pub get)  # once, to install the tool's dependencies
 melos test_data:fetch
 ```
 

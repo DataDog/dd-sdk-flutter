@@ -112,21 +112,14 @@ Future<UpdateResult> updateConsumer(
     );
   }
   final hashes = await _cache(files, cache);
-  // A commit that changes none of the files isn't worth a lockfile change.
-  if (const MapEquality<String, String>().equals(hashes, lockfile.files)) {
-    return UpdateResult(previous: lockfile, current: lockfile);
-  }
   final result = UpdateResult(
     previous: lockfile,
-    current: lockfile.copyWith(commit: commit, files: hashes),
+    // A commit that changes none of the files isn't worth a lockfile change.
+    current: const MapEquality<String, String>().equals(hashes, lockfile.files)
+        ? lockfile
+        : lockfile.copyWith(commit: commit, files: hashes),
   );
-  await _apply(
-    name,
-    result.current,
-    root: root,
-    backend: backend,
-    cache: cache,
-  );
+  await _apply(name, result, root: root, backend: backend, cache: cache);
   return result;
 }
 
@@ -173,18 +166,27 @@ Future<UpdateResult> updateProducer(
   }
 
   final hashes = await _cache(files, cache);
-  if (const MapEquality<String, String>().equals(hashes, lockfile.files)) {
-    return UpdateResult(previous: lockfile, current: lockfile);
-  }
-  final current = lockfile.copyWith(files: hashes);
+  final unchanged = const MapEquality<String, String>().equals(
+    hashes,
+    lockfile.files,
+  );
+  final current = unchanged ? lockfile : lockfile.copyWith(files: hashes);
   // Uploaded before the lockfile is written, so it never references a file
   // the store doesn't have.
-  final uploaded = await backend.writeFiles(lockfile.repo, current.ref, {
-    for (final MapEntry(key: path, value: bytes) in files.entries)
-      if (lockfile.files[path] != hashes[path]) current.remotePath(path): bytes,
-  }, message: 'Add files of $name');
-  await _apply(name, current, root: root, backend: backend, cache: cache);
-  return UpdateResult(previous: lockfile, current: current, uploaded: uploaded);
+  final uploaded = unchanged
+      ? 0
+      : await backend.writeFiles(lockfile.repo, current.ref, {
+          for (final MapEntry(key: path, value: bytes) in files.entries)
+            if (lockfile.files[path] != hashes[path])
+              current.remotePath(path): bytes,
+        }, message: 'Add files of $name');
+  final result = UpdateResult(
+    previous: lockfile,
+    current: current,
+    uploaded: uploaded,
+  );
+  await _apply(name, result, root: root, backend: backend, cache: cache);
+  return result;
 }
 
 /// Stores [files] in [cache], and returns their sha256 by path.
@@ -201,20 +203,21 @@ Future<Map<String, String>> _cache(
   return hashes;
 }
 
-/// Writes [lockfile], then makes its dest match, from the cache.
+/// Makes the dest match [result]'s lockfile, from the cache, then writes the
+/// lockfile if it changed, so that a failed update can be run again.
 Future<void> _apply(
   String name,
-  Lockfile lockfile, {
+  UpdateResult result, {
   required Directory root,
   required TestDataBackend backend,
   required BlobCache cache,
 }) async {
-  lockfile.write(lockfileOf(root, name));
   await fetchDataset(
     name,
-    lockfile,
+    result.current,
     root: root,
     backend: backend,
     cache: cache,
   );
+  if (result.isChanged) result.current.write(lockfileOf(root, name));
 }

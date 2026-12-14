@@ -302,6 +302,26 @@ void main() {
       expect(lockfiles['sr_goldens']?.kind, DatasetKind.producer);
     });
 
+    for (final (name, first, second) in [
+      ('the same dest', 'fixtures/data', 'fixtures/data'),
+      ('a dest inside another', 'fixtures', 'fixtures/data'),
+      ('a dest containing another', 'fixtures/data', 'fixtures'),
+    ]) {
+      test('rejects $name', () {
+        writeLockfile('a.lock.json', {...consumer, 'dest': first});
+        writeLockfile('b.lock.json', {...producer, 'dest': second});
+
+        expect(() => readLockfiles(root), throwsInvalid('overlaps the dest'));
+      });
+    }
+
+    test('accepts dests that only share a prefix', () {
+      writeLockfile('a.lock.json', {...consumer, 'dest': 'fixtures/data'});
+      writeLockfile('b.lock.json', {...producer, 'dest': 'fixtures/data2'});
+
+      expect(readLockfiles(root).keys, ['a', 'b']);
+    });
+
     test('fails on an invalid lockfile, naming it', () {
       writeLockfile('broken.lock.json', {...consumer}..remove('commit'));
 

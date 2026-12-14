@@ -169,6 +169,16 @@ void main() {
     );
   });
 
+  test('replaces a folder in place of a file', () async {
+    serve({'cases/a/b.json': 'b', 'cases/a': 'a'});
+    await fetch(consumerOf({'a/b.json': 'b'}));
+    destFile('a/.DS_Store').writeAsStringSync('');
+
+    await fetch(consumerOf({'a': 'a'}));
+
+    expect(destContents(), {'a': 'a'});
+  });
+
   test('replaces a link in place of a file, leaving its target', () async {
     final lockfile = consumerOf({'a.json': 'a'});
     serve({'cases/a.json': 'a'});

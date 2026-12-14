@@ -124,24 +124,34 @@ final class GitHubTarballBackend implements TestDataBackend {
     'Uploading to $repo needs git with your own credentials.',
   );
 
-  Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) =>
-      _withTimeout(repo, ref, () async {
-        final commit = await _resolve(repo, ref);
-        return (commit: commit, files: await _download(repo, commit, wanted));
-      }());
-
-  Future<T> _withTimeout<T>(String repo, String ref, Future<T> future) =>
-      future.timeout(
-        timeout,
-        onTimeout: () => throw BackendException(
-          'Downloading $repo at $ref took more than ${timeout.inSeconds}s',
-        ),
+  /// Reads [ref] within [timeout], aborting its requests when it runs out.
+  Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) {
+    final abort = Completer<void>();
+    return () async {
+      final commit = await _resolve(repo, ref, abort.future);
+      return (
+        commit: commit,
+        files: await _download(repo, commit, wanted, abort.future),
       );
+    }().timeout(
+      timeout,
+      onTimeout: () {
+        abort.complete();
+        throw BackendException(
+          'Downloading $repo at $ref took more than ${timeout.inSeconds}s',
+        );
+      },
+    );
+  }
 
-  Future<String> _resolve(String repo, String ref) async {
-    final response = await _client.get(
+  Future<String> _resolve(String repo, String ref, Future<void> abort) async {
+    final request = http.AbortableRequest(
+      'GET',
       Uri.https('api.github.com', '/repos/$repo/commits/$ref'),
-      headers: {..._headers, 'Accept': 'application/vnd.github.sha'},
+      abortTrigger: abort,
+    )..headers.addAll({..._headers, 'Accept': 'application/vnd.github.sha'});
+    final response = await http.Response.fromStream(
+      await _client.send(request),
     );
     if (response.statusCode != 200) {
       throw BackendException(
@@ -156,10 +166,12 @@ final class GitHubTarballBackend implements TestDataBackend {
     String repo,
     String ref,
     _PathFilter wanted,
+    Future<void> abort,
   ) async {
-    final request = http.Request(
+    final request = http.AbortableRequest(
       'GET',
       Uri.https('api.github.com', '/repos/$repo/tarball/$ref'),
+      abortTrigger: abort,
     )..headers.addAll({..._headers, 'Accept': 'application/vnd.github+json'});
     final response = await _client.send(request);
     if (response.statusCode != 200) {
@@ -255,10 +267,10 @@ final class GitBackend implements TestDataBackend {
       Future<String> git(List<String> arguments, {String? stdin}) =>
           _git(directory, arguments, stdin: stdin);
 
-      final paths = await _fetchTrees(directory, repo, branch);
+      final existing = await _fetchTrees(directory, repo, branch);
       final added = [
         for (final MapEntry(key: path, value: bytes) in files.entries)
-          if (!paths.contains(path)) (path: path, bytes: bytes),
+          if (!existing.containsKey(path)) (path: path, bytes: bytes),
       ];
       if (added.isEmpty) return 0;
       final blobFiles = [
@@ -270,6 +282,7 @@ final class GitBackend implements TestDataBackend {
         await git([
           'hash-object',
           '-w',
+          '--no-filters',
           '--stdin-paths',
         ], stdin: blobFiles.map((f) => f.path).join('\n')),
       ).toList();
@@ -304,26 +317,36 @@ final class GitBackend implements TestDataBackend {
       Future<String> git(List<String> arguments, {String? stdin}) =>
           _git(directory, arguments, stdin: stdin);
 
-      final paths = await _fetchTrees(directory, repo, ref);
-      final commit = (await git(['rev-parse', 'FETCH_HEAD'])).trim();
-      final existing = paths.where(wanted).toList();
-      if (existing.isEmpty) {
+      final trees = await _fetchTrees(directory, repo, ref);
+      final blobs = {
+        for (final MapEntry(key: path, value: blob) in trees.entries)
+          if (wanted(path)) path: blob,
+      };
+      final commit = (await git(['rev-parse', 'FETCH_HEAD^{commit}'])).trim();
+      if (blobs.isEmpty) {
         return (commit: commit, files: <String, Uint8List>{});
       }
+      final ids = blobs.values.toSet().join('\n');
       await git([
-        '--literal-pathspecs',
-        'checkout',
-        'FETCH_HEAD',
-        '--pathspec-from-file=-',
-        '--pathspec-file-nul',
-      ], stdin: existing.join('\x00'));
+        '-c',
+        'fetch.negotiationAlgorithm=noop',
+        'fetch',
+        '-q',
+        '--no-tags',
+        '--no-write-fetch-head',
+        '--filter=blob:none',
+        '--stdin',
+        'origin',
+      ], stdin: ids);
+      final contents = (await _gitBytes(directory, [
+        'cat-file',
+        '--batch',
+      ], stdin: ids)).catFileBlobs;
       return (
         commit: commit,
         files: {
-          for (final path in existing)
-            path: File(
-              p.joinAll([directory.path, ...p.posix.split(path)]),
-            ).readAsBytesSync(),
+          for (final MapEntry(key: path, value: blob) in blobs.entries)
+            path: ?contents[blob],
         },
       );
     } finally {
@@ -332,8 +355,9 @@ final class GitBackend implements TestDataBackend {
   }
 
   /// Fetches [ref]'s trees, but no blobs, into a new repository in
-  /// [directory], as `FETCH_HEAD`, and returns the paths of its files.
-  Future<Set<String>> _fetchTrees(
+  /// [directory], as `FETCH_HEAD`, and returns the blob of each of its
+  /// regular files, by path.
+  Future<Map<String, String>> _fetchTrees(
     Directory directory,
     String repo,
     String ref,
@@ -350,16 +374,27 @@ final class GitBackend implements TestDataBackend {
       'origin',
       ref,
     ]);
-    return (await git([
-      'ls-tree',
-      '-r',
-      '-z',
-      '--name-only',
-      'FETCH_HEAD',
-    ])).split('\x00').where((path) => path.isNotEmpty).toSet();
+    final entries = await git(['ls-tree', '-r', '-z', 'FETCH_HEAD']);
+    return {
+      // `<mode> blob <id>\t<path>`
+      for (final entry in entries.split('\x00'))
+        if (entry.indexOf('\t') case final tab when tab > 0)
+          if (entry.substring(0, tab).split(' ') case [
+            ('100644' || '100755'),
+            'blob',
+            final blob,
+          ])
+            entry.substring(tab + 1): blob,
+    };
   }
 
   Future<String> _git(
+    Directory directory,
+    List<String> arguments, {
+    String? stdin,
+  }) async => utf8.decode(await _gitBytes(directory, arguments, stdin: stdin));
+
+  Future<Uint8List> _gitBytes(
     Directory directory,
     List<String> arguments, {
     String? stdin,
@@ -370,7 +405,10 @@ final class GitBackend implements TestDataBackend {
       workingDirectory: directory.path,
       environment: {'GIT_TERMINAL_PROMPT': '0', ...environment},
     );
-    final stdout = process.stdout.transform(utf8.decoder).join();
+    final stdout = process.stdout.fold(
+      BytesBuilder(),
+      (builder, chunk) => builder..add(chunk),
+    );
     final stderr = process.stderr.transform(utf8.decoder).join();
     if (stdin != null) process.stdin.write(stdin);
     await process.stdin.close();
@@ -388,7 +426,34 @@ final class GitBackend implements TestDataBackend {
         'git ${arguments.join(' ')} failed ($exitCode): ${(await stderr).trim()}',
       );
     }
-    return stdout;
+    return (await stdout).takeBytes();
+  }
+}
+
+extension on Uint8List {
+  /// The blobs in this output of `git cat-file --batch`, by id.
+  Map<String, Uint8List> get catFileBlobs {
+    final blobs = <String, Uint8List>{};
+    var offset = 0;
+    while (offset < length) {
+      final newline = indexOf(0x0a, offset);
+      final header = ascii.decode(
+        sublist(offset, newline < 0 ? length : newline),
+      );
+      if (header.split(' ') case [
+        final id,
+        'blob',
+        final size,
+      ] when newline >= 0) {
+        final start = newline + 1;
+        final end = start + int.parse(size);
+        blobs[id] = sublist(start, end);
+        offset = end + 1;
+      } else {
+        throw BackendException('git cat-file returned "$header"');
+      }
+    }
+    return blobs;
   }
 }
 

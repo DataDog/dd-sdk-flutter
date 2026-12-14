@@ -222,8 +222,20 @@ SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {
   for (final entity in directory.listSync()) {
     final name = p.basename(entity.path);
     if (entity is! File || !name.endsWith(lockfileExtension)) continue;
+    final lockfile = Lockfile.read(entity);
+    for (final MapEntry(key: dataset, value: other) in lockfiles.entries) {
+      if (other.dest == lockfile.dest ||
+          p.posix.isWithin(other.dest, lockfile.dest) ||
+          p.posix.isWithin(lockfile.dest, other.dest)) {
+        throw LockfileException(
+          entity.path,
+          '"dest" "${lockfile.dest}" overlaps the dest of $dataset, '
+          '"${other.dest}"',
+        );
+      }
+    }
     lockfiles[name.substring(0, name.length - lockfileExtension.length)] =
-        Lockfile.read(entity);
+        lockfile;
   }
   return lockfiles;
 }

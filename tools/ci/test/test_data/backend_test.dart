@@ -174,6 +174,45 @@ void main() {
       );
     });
 
+    for (final stage in ['commits', 'tarball']) {
+      test('aborts the $stage request when it takes too long', () async {
+        final aborted = Completer<void>();
+        final backend = GitHubTarballBackend(
+          token: 'secret',
+          timeout: const Duration(milliseconds: 10),
+          client: MockClient.streaming((request, _) async {
+            if (!request.url.path.contains('/$stage/')) {
+              return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
+            }
+            final body = StreamController<List<int>>();
+            if (request case http.Abortable(:final abortTrigger?)) {
+              unawaited(
+                abortTrigger.then((_) {
+                  aborted.complete();
+                  body
+                    ..addError(http.RequestAbortedException(request.url))
+                    ..close();
+                }),
+              );
+            }
+            return http.StreamedResponse(body.stream, 200);
+          }),
+        );
+
+        await expectLater(
+          backend.readFiles(repo, 'snapshots', {'a'}),
+          throwsA(
+            isA<BackendException>().having(
+              (e) => e.message,
+              'message',
+              contains('took more than'),
+            ),
+          ),
+        );
+        await aborted.future.timeout(const Duration(seconds: 1));
+      });
+    }
+
     test('fails when the download takes too long', () async {
       final backend = GitHubTarballBackend(
         token: 'secret',
@@ -290,6 +329,45 @@ void main() {
       final snapshot = await checkout.readDirectory(repo, 'HEAD', 'ios');
 
       expect(decode(snapshot.files), {'0/0.png': 'ios'});
+    });
+
+    test('reads files as stored, whatever core.autocrlf says', () async {
+      final upstream = p.join(directory.path, 'upstream');
+      await commitFiles(upstream, {'cases/lines.json': 'a\nb\n'});
+      final converting = GitBackend(
+        urlFor: (_) => Uri.file(upstream).toString(),
+        environment: {
+          'GIT_CONFIG_COUNT': '1',
+          'GIT_CONFIG_KEY_0': 'core.autocrlf',
+          'GIT_CONFIG_VALUE_0': 'true',
+        },
+      );
+
+      final files = await converting.readFiles(repo, 'snapshots', {
+        'cases/lines.json',
+      });
+
+      expect(decode(files), {'cases/lines.json': 'a\nb\n'});
+    });
+
+    test('skips links, as the GitHub tarball does', () async {
+      final upstream = p.join(directory.path, 'upstream');
+      Link(p.join(upstream, 'ios', 'link.png')).createSync('0.png');
+      await git(upstream, ['add', '-A']);
+      await git(upstream, ['commit', '-q', '-m', 'link']);
+
+      final snapshot = await backend.readDirectory(repo, 'snapshots', 'ios');
+
+      expect(snapshot.files.keys, ['0/0.png']);
+    }, testOn: '!windows');
+
+    test('pins the commit an annotated tag points to', () async {
+      final upstream = p.join(directory.path, 'upstream');
+      await git(upstream, ['tag', '-a', 'v1', '-m', 'v1', commit]);
+
+      final snapshot = await backend.readDirectory(repo, 'v1', 'ios');
+
+      expect(snapshot.commit, commit);
     });
 
     test('returns nothing when no file exists', () async {
@@ -416,6 +494,33 @@ void main() {
 
       expect(added, 0);
       expect(await git(['rev-list', '--count', 'snapshots']), '2');
+    });
+
+    test('stores the bytes as given, whatever core.autocrlf says', () async {
+      final converting = GitBackend(
+        urlFor: (_) => Uri.file(store).toString(),
+        signCommits: false,
+        environment: {
+          ...identity,
+          'GIT_CONFIG_COUNT': '1',
+          'GIT_CONFIG_KEY_0': 'core.autocrlf',
+          'GIT_CONFIG_VALUE_0': 'true',
+        },
+      );
+
+      await converting.writeFiles(repo, 'snapshots', {
+        'cases/lines.json': bytes('a\r\nb\r\n'),
+      }, message: 'm');
+
+      expect(
+        await Process.run(
+          'git',
+          ['cat-file', 'blob', 'snapshots:cases/lines.json'],
+          workingDirectory: store,
+          stdoutEncoding: null,
+        ).then((r) => r.stdout),
+        utf8.encode('a\r\nb\r\n'),
+      );
     });
 
     test('fails on an unknown branch', () async {
