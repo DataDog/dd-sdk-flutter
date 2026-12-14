@@ -11,7 +11,8 @@
     helpers or `Map` lookups next to an enum.
   - Extension methods or extension types instead of private static helpers.
   - Patterns and `case` bindings (`if (x case final y?)`) instead of `!` or manual casts.
-  - Collection `for` / `if` instead of `.map(...).toList()` in list literals and widget children.
+  - Collection `for` / `if` when building a literal that mixes elements, such as widget
+    children. Otherwise use `where` / `map` chains for filtering and mapping.
   - Cascades, `typedef`s for function types, and optional *named* parameters.
 - Mark data classes `@immutable` and `final class`. Use records only when a named
   class would be heavier.

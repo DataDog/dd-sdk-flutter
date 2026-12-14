@@ -968,6 +968,9 @@ public extension RUMMethod {
         case "RumHttpMethod.put": return .put
         case "RumHttpMethod.delete": return .delete
         case "RumHttpMethod.patch": return .patch
+        case "RumHttpMethod.trace": return .trace
+        case "RumHttpMethod.options": return .options
+        case "RumHttpMethod.connect": return .connect
         default: return .get
         }
     }
