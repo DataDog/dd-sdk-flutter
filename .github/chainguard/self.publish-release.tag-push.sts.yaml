@@ -1,9 +1,11 @@
 # Trust policy allowing dd-octo-sts-action to grant publish-release.yml a
-# short-lived GitHub token. publish-release.yml pushes each package's
-# `<package>/v<version>` tag using this token specifically because the
-# default GITHUB_TOKEN is blocked from triggering other workflow runs
-# (publish-package.yml's own tag trigger) -- a token minted here is a real
-# GitHub App installation token, which isn't subject to that restriction.
+# short-lived GitHub token, used for every git and `gh` call in
+# publish_release.dart. The default GITHUB_TOKEN can't be used because:
+#   - tags it pushes don't trigger other workflow runs (publish-package.yml's
+#     own tag trigger), and PRs it opens don't trigger CI checks;
+#   - repo/org policy blocks it from creating pull requests (the backport PR).
+# A token minted here is a GitHub App installation token, which isn't
+# subject to either restriction.
 #
 # Scoped to publish-release.yml runs triggered by pushing a
 # `release-trigger/*` tag -- the same trigger publish-release.yml itself
@@ -19,6 +21,12 @@ claim_pattern:
   ref: "refs/tags/release-trigger/.+"
   repository: "DataDog/dd-sdk-flutter"
 
-# Tag-push only.
 permissions:
+  # Push package tags, create GitHub releases, merge the backport PR.
   contents: write
+  # Open the backport PR and enable auto-merge on it.
+  pull_requests: write
+  # Poll publish-package.yml runs.
+  actions: read
+  # Check the release commit's CI status.
+  statuses: read

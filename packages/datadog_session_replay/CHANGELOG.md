@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0-preview.18
+
+### Breaking Changes
+
+- iOS support now requires Swift Package Manager; CocoaPods integration is no longer supported, matching dd-sdk-ios dropping CocoaPods releases above 3.20.
+- `datadog_session_replay` now requires `datadog_flutter_plugin >=4.0.0-preview.2`.
+
+### Features
+
+- Session Replay now captures `Icon` widgets, including Material Icons (rendered as text without uploads) and custom icon fonts or styled icons (shadows, blend modes, RTL mirroring), which are rasterized and uploaded as images instead of appearing as masked or missing glyphs.
+- Added an opt-in high-fidelity text capture mode, configured via `DatadogSessionReplayConfiguration(textCaptureMode: TextCaptureMode.highFidelity)`, which renders each paragraph as an image matching exactly what Flutter drew on the device (custom fonts, weights, italics, mixed styles, ellipsis, and line breaks), while masked and text-field content is still sent as text; the default `TextCaptureMode.standard` keeps existing behavior unchanged.
+- WebView content rendered with the Browser SDK (via `datadog_webview_tracking`) is now captured as part of Flutter Session Replay on both Android and iOS, so replays no longer show empty areas where tracked WebViews were displayed.
+
+### Fixes
+
+- Icons are no longer incorrectly captured as plain text, which previously caused them to be masked by default or show missing characters in the player when using custom icon fonts.
+- `FontFamilyStrategy.fallback` no longer replaces the `MaterialIcons` font family, preventing icon glyphs from failing to render.
+- Fixed a diff bug where a wireframe whose type changed (e.g. from image to masked text) could be skipped instead of replaced, which could cause images and icons to render incorrectly in replays.
+- Standalone (Flutter-only) apps on Android and iOS now correctly report `session.has_replay` and replay record counts on RUM views while Session Replay is actively recording, so sessions properly show as having a replay.
+- Fixed a crash (`Bad state: ... native peer has been collected`) that could occur when an image was disposed while Session Replay was still asynchronously capturing it.
+- Fixed JNI reference leaks on Android in Session Replay's context handling and bridge calls that could cause crashes over time.
+- Shape corner radii that are `NaN` or infinite are now sanitized to a finite value before being encoded, preventing JSON encoding failures when recording certain widgets (e.g. checkboxes, radios, sliders, switches).
+- `maxImagePixelBudget` values below 1 are now replaced with the default value and a warning instead of being used as-is.
+
 ## 1.0.0-preview.17
 
 ### Breaking Changes

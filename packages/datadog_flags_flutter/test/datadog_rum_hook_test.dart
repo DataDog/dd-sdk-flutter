@@ -3,9 +3,13 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'dart:convert';
+
 import 'package:datadog_flags_flutter/datadog_flags_flutter.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk_experimental.dart'
@@ -91,6 +95,60 @@ void main() {
 
       expect(client.getBooleanValue(flagKey, false), expected);
       verifyZeroInteractions(rum);
+    });
+  }
+
+  for (final trackEvaluations in [true, false]) {
+    test('${trackEvaluations ? 'tags' : 'does not tag'} a DatadogProvider '
+        'evaluation with trackEvaluations: $trackEvaluations', () async {
+      final configuration = DatadogFlagsConfiguration(
+        datadogConfig: const DatadogFlagsConfig(
+          clientToken: 'client-token',
+          env: 'test',
+          site: DatadogFlagsSite.us1,
+        ),
+        httpClient: MockClient(
+          (request) async => request.url.path == '/precompute-assignments'
+              ? http.Response(
+                  jsonEncode({
+                    'data': {
+                      'attributes': {
+                        'flags': {
+                          'enabled': {
+                            'allocationKey': 'allocation-a',
+                            'variationKey': 'on',
+                            'variationType': 'boolean',
+                            'variationValue': true,
+                            'reason': 'TARGETING_MATCH',
+                            'doLog': true,
+                          },
+                        },
+                      },
+                    },
+                  }),
+                  200,
+                )
+              : http.Response('{}', 202),
+        ),
+      );
+      await api.setEvaluationContextAndWait(
+        EvaluationContext(targetingKey: 'user-1'),
+      );
+      await api.setProviderForDomainAndWait(
+        'datadog',
+        DatadogProvider.fromConfiguration(
+          configuration,
+          trackEvaluations: trackEvaluations,
+        ),
+      );
+      final client = api.getClient('datadog')..addHooks([hook]);
+
+      expect(client.getBooleanValue('enabled', false), isTrue);
+      if (trackEvaluations) {
+        verify(() => rum.addFeatureFlagEvaluation('enabled', 'on')).called(1);
+      } else {
+        verifyZeroInteractions(rum);
+      }
     });
   }
 

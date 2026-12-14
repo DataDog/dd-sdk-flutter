@@ -717,7 +717,7 @@ class ShapeWireframeBuilder {
       height: rect.height.safeRound(),
       shapeStyle: SRShapeStyle(
         backgroundColor: color.toHexString(),
-        cornerRadius: cornerRadius ?? rect.shortestSide / 2,
+        cornerRadius: (cornerRadius ?? rect.shortestSide / 2).finiteOr(),
       ),
     );
   }

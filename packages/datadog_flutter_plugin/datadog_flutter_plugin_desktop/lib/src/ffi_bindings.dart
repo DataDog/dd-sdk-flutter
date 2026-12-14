@@ -813,42 +813,54 @@ class DdSdkFfi {
         )
       >(isLeaf: true);
 
-  /// Initializes a new dd_core_config_t with the set of values that are required for the
-  /// SDK to function.
+  /// Creates a new config with the set of values that are required for the SDK to
+  /// function. You MUST call dd_core_config_destroy() when finished with the config.
   ///
   /// @param client_token The client token associated with your application.
   /// @param service The name of the application, service, or component being monitored.
-  /// @param in_env The environment in which this application is running, e.g. 'prod',
+  /// @param env The environment in which this application is running, e.g. 'prod',
   /// 'dev', 'staging', 'testing', etc.
-  void dd_core_config_init(
-    ffi.Pointer<dd_core_config_t> config,
+  ///
+  /// If any argument is NULL, returns NULL.
+  ffi.Pointer<dd_core_config_t> dd_core_config_create(
     ffi.Pointer<ffi.Char> client_token,
     ffi.Pointer<ffi.Char> service,
     ffi.Pointer<ffi.Char> env,
   ) {
-    return _dd_core_config_init(config, client_token, service, env);
+    return _dd_core_config_create(client_token, service, env);
   }
 
-  late final _dd_core_config_initPtr =
+  late final _dd_core_config_createPtr =
       _lookup<
         ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Pointer<dd_core_config_t>,
+          ffi.Pointer<dd_core_config_t> Function(
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
           )
         >
-      >('dd_core_config_init');
-  late final _dd_core_config_init = _dd_core_config_initPtr
+      >('dd_core_config_create');
+  late final _dd_core_config_create = _dd_core_config_createPtr
       .asFunction<
-        void Function(
-          ffi.Pointer<dd_core_config_t>,
+        ffi.Pointer<dd_core_config_t> Function(
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
         )
       >();
+
+  /// Frees all memory allocated for the given config. A core created from this config is
+  /// unaffected. Has no effect if `config` is NULL.
+  void dd_core_config_destroy(ffi.Pointer<dd_core_config_t> config) {
+    return _dd_core_config_destroy(config);
+  }
+
+  late final _dd_core_config_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<dd_core_config_t>)>
+      >('dd_core_config_destroy');
+  late final _dd_core_config_destroy = _dd_core_config_destroyPtr
+      .asFunction<void Function(ffi.Pointer<dd_core_config_t>)>();
 
   /// Supplies a callback function that will be invoked whenever the SDK emits a diagnostic
   /// message whose level meets or exceeds the configured diagnostic threshold.
@@ -946,7 +958,7 @@ class DdSdkFfi {
   /// configuring an instance of the SDK. If you do not, the SDK will print a warning, but
   /// it will attempt to create a .datadog/ subdirectory within the working directory for
   /// the current process. If you prefer to use the current working directory, explicitly
-  /// configure the SDK with dd_core_config_set_application_storage_path(&config, ".").
+  /// configure the SDK with dd_core_config_set_application_storage_path(config, ".").
   void dd_core_config_set_application_storage_path(
     ffi.Pointer<dd_core_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -987,7 +999,7 @@ class DdSdkFfi {
   late final _dd_core_config_set_site = _dd_core_config_set_sitePtr
       .asFunction<void Function(ffi.Pointer<dd_core_config_t>, int)>();
 
-  /// Sets the client token value, overriding the value passed to dd_core_config_init().
+  /// Sets the client token value, overriding the value passed to dd_core_config_create().
   void dd_core_config_set_client_token(
     ffi.Pointer<dd_core_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1010,7 +1022,7 @@ class DdSdkFfi {
             void Function(ffi.Pointer<dd_core_config_t>, ffi.Pointer<ffi.Char>)
           >();
 
-  /// Sets the 'service' value, overriding the value passed to dd_core_config_init().
+  /// Sets the 'service' value, overriding the value passed to dd_core_config_create().
   void dd_core_config_set_service(
     ffi.Pointer<dd_core_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1032,7 +1044,7 @@ class DdSdkFfi {
         void Function(ffi.Pointer<dd_core_config_t>, ffi.Pointer<ffi.Char>)
       >();
 
-  /// Sets the 'env' value, overriding the value passed to dd_core_config_init().
+  /// Sets the 'env' value, overriding the value passed to dd_core_config_create().
   void dd_core_config_set_env(
     ffi.Pointer<dd_core_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1244,9 +1256,59 @@ class DdSdkFfi {
             void Function(ffi.Pointer<dd_core_config_t>, ffi.Pointer<ffi.Char>)
           >();
 
+  /// FOR INTERNAL USE ONLY - This function is not part of the public API and may change
+  /// without notice. Do not use in production code.
+  ///
+  /// Supplies the root CA certificates that the libcurl HTTP client trusts when it
+  /// verifies the intake server's TLS certificate. `data` points to `size` bytes holding
+  /// one or more certificates in PEM format, concatenated; the data need not be
+  /// null-terminated. Passing NULL or a `size` of 0 restores the default, in which libcurl
+  /// uses the CA bundle or directory it was built with.
+  ///
+  /// The config keeps its own copy of the data, so the caller may release `data` as soon
+  /// as this call returns.
+  ///
+  /// Use this option when the SDK is linked against a libcurl that has no default CA
+  /// location. If libcurl rejects the data, the SDK reports an error through diagnostic
+  /// logging, and requests use libcurl's default CA location. The option has no effect
+  /// with the WinHTTP client, or in builds with no HTTP client (`DD_HTTP_CLIENT=none`).
+  void dd_core_config_internal_set_ca_certificates(
+    ffi.Pointer<dd_core_config_t> config,
+    ffi.Pointer<ffi.Char> data,
+    int size,
+  ) {
+    return _dd_core_config_internal_set_ca_certificates(config, data, size);
+  }
+
+  late final _dd_core_config_internal_set_ca_certificatesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_core_config_t>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+          )
+        >
+      >('dd_core_config_internal_set_ca_certificates');
+  late final _dd_core_config_internal_set_ca_certificates =
+      _dd_core_config_internal_set_ca_certificatesPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_core_config_t>,
+              ffi.Pointer<ffi.Char>,
+              int,
+            )
+          >();
+
   /// Creates a new instance of the Datadog SDK, with the provided configuration and
   /// initial tracking consent. The resulting core is used as a top-level handle to the
-  /// SDK.
+  /// SDK. You MUST call dd_core_destroy() when finished with the core.
+  ///
+  /// The core keeps its own copy of the configuration, so the caller may destroy `config`
+  /// as soon as this call returns.
+  ///
+  /// Returns NULL if `config` is NULL, if it's missing a required value, or if the SDK
+  /// fails to initialize. NULL is safe to pass to all other dd_core functions.
   ffi.Pointer<dd_core_t> dd_core_create(
     ffi.Pointer<dd_core_config_t> config,
     int tracking_consent,
@@ -1505,21 +1567,36 @@ class DdSdkFfi {
   late final _dd_core_stop = _dd_core_stopPtr
       .asFunction<void Function(ffi.Pointer<dd_core_t>)>();
 
-  /// Initializes a dd_crash_reporting_config_t struct with default values.
-  void dd_crash_reporting_config_init(
-    ffi.Pointer<dd_crash_reporting_config_t> config,
-  ) {
-    return _dd_crash_reporting_config_init(config);
+  /// Creates a new Crash Reporting config with default settings. You MUST call
+  /// dd_crash_reporting_config_destroy() when finished with the config.
+  ffi.Pointer<dd_crash_reporting_config_t> dd_crash_reporting_config_create() {
+    return _dd_crash_reporting_config_create();
   }
 
-  late final _dd_crash_reporting_config_initPtr =
+  late final _dd_crash_reporting_config_createPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Pointer<dd_crash_reporting_config_t> Function()>
+      >('dd_crash_reporting_config_create');
+  late final _dd_crash_reporting_config_create =
+      _dd_crash_reporting_config_createPtr
+          .asFunction<ffi.Pointer<dd_crash_reporting_config_t> Function()>();
+
+  /// Frees all memory allocated for the given config. A Crash Reporting feature
+  /// initialized from this config is unaffected. Has no effect if `config` is NULL.
+  void dd_crash_reporting_config_destroy(
+    ffi.Pointer<dd_crash_reporting_config_t> config,
+  ) {
+    return _dd_crash_reporting_config_destroy(config);
+  }
+
+  late final _dd_crash_reporting_config_destroyPtr =
       _lookup<
         ffi.NativeFunction<
           ffi.Void Function(ffi.Pointer<dd_crash_reporting_config_t>)
         >
-      >('dd_crash_reporting_config_init');
-  late final _dd_crash_reporting_config_init =
-      _dd_crash_reporting_config_initPtr
+      >('dd_crash_reporting_config_destroy');
+  late final _dd_crash_reporting_config_destroy =
+      _dd_crash_reporting_config_destroyPtr
           .asFunction<
             void Function(ffi.Pointer<dd_crash_reporting_config_t>)
           >();
@@ -1532,7 +1609,8 @@ class DdSdkFfi {
   /// 'crashpad_handler.exe' (Windows) in the same directory as your application's
   /// executable.
   ///
-  /// If using DD_CRASH_MODE=noop or DD_CRASH_MODE=inprocess, this value is ignored.
+  /// If using DD_CRASH_MODE=noop or DD_CRASH_MODE=inprocess, this value is ignored. Both
+  /// NULL and "" restore the default path.
   void dd_crash_reporting_config_set_handler_exe_path(
     ffi.Pointer<dd_crash_reporting_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1560,6 +1638,10 @@ class DdSdkFfi {
 
   /// Registers the Crash Reporting feature with the core of the Datadog SDK. MUST be
   /// matched with a call to dd_crash_reporting_destroy().
+  ///
+  /// If `config` is NULL, the default configuration values will be used. Otherwise, the
+  /// feature keeps its own copy of the configuration, so the caller may destroy `config`
+  /// as soon as this call returns.
   ffi.Pointer<dd_crash_reporting_t> dd_crash_reporting_init(
     ffi.Pointer<dd_core_t> core,
     ffi.Pointer<dd_crash_reporting_config_t> config,
@@ -1598,16 +1680,30 @@ class DdSdkFfi {
   late final _dd_crash_reporting_destroy = _dd_crash_reporting_destroyPtr
       .asFunction<void Function(ffi.Pointer<dd_crash_reporting_t>)>();
 
-  /// Initializes a dd_logger_config_t with default settings.
-  void dd_logger_config_init(ffi.Pointer<dd_logger_config_t> config) {
-    return _dd_logger_config_init(config);
+  /// Creates a new logger config with default settings. You MUST call
+  /// dd_logger_config_destroy() when finished with the config.
+  ffi.Pointer<dd_logger_config_t> dd_logger_config_create() {
+    return _dd_logger_config_create();
   }
 
-  late final _dd_logger_config_initPtr =
+  late final _dd_logger_config_createPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<dd_logger_config_t> Function()>>(
+        'dd_logger_config_create',
+      );
+  late final _dd_logger_config_create = _dd_logger_config_createPtr
+      .asFunction<ffi.Pointer<dd_logger_config_t> Function()>();
+
+  /// Frees all memory allocated for the given config. A logger created from this config is
+  /// unaffected. Has no effect if `config` is NULL.
+  void dd_logger_config_destroy(ffi.Pointer<dd_logger_config_t> config) {
+    return _dd_logger_config_destroy(config);
+  }
+
+  late final _dd_logger_config_destroyPtr =
       _lookup<
         ffi.NativeFunction<ffi.Void Function(ffi.Pointer<dd_logger_config_t>)>
-      >('dd_logger_config_init');
-  late final _dd_logger_config_init = _dd_logger_config_initPtr
+      >('dd_logger_config_destroy');
+  late final _dd_logger_config_destroy = _dd_logger_config_destroyPtr
       .asFunction<void Function(ffi.Pointer<dd_logger_config_t>)>();
 
   /// Sets the remote sample rate to a value between 0.0 and 100.0, indicating what
@@ -1633,9 +1729,8 @@ class DdSdkFfi {
   /// Sets the service name to be used on messages emitted by a logger. If omitted, the
   /// logger will use the service name configured globally via dd_core_config_t.
   ///
-  /// Config stores a copy of provided string value. If the given string value exceeds
-  /// DATADOG_MAX_SERVICE_LEN, it will be truncated to that length. Both NULL and "" will
-  /// be interepreted as no value, causing the logger to use the default service name.
+  /// Both NULL and "" will be interpreted as no value, causing the logger to use the
+  /// default service name.
   void dd_logger_config_set_service(
     ffi.Pointer<dd_logger_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1660,9 +1755,7 @@ class DdSdkFfi {
   /// Sets the name used to identify a logger in messages emitted by that logger. If
   /// omitted, no 'logger.name' property will be present on log events.
   ///
-  /// Config stores a copy of provided string value. If the given string value exceeds
-  /// DATADOG_MAX_LOGGER_NAME_LEN, it will be truncated to that length. Both NULL and ""
-  /// will be interpreted as no value.
+  /// Both NULL and "" will be interpreted as no value.
   void dd_logger_config_set_name(
     ffi.Pointer<dd_logger_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -1836,7 +1929,9 @@ class DdSdkFfi {
   /// Creates and returns a new logger with the given configuration. You MUST call
   /// dd_logger_destroy() when finished with the logger.
   ///
-  /// If config is NULL, the default configuration values will be used.
+  /// If config is NULL, the default configuration values will be used. Otherwise, the
+  /// logger keeps its own copy of the configuration, so the caller may destroy `config` as
+  /// soon as this call returns.
   ffi.Pointer<dd_logger_t> dd_logger_create(
     ffi.Pointer<dd_logging_t> logging,
     ffi.Pointer<dd_logger_config_t> config,
@@ -2273,28 +2368,175 @@ class DdSdkFfi {
         )
       >();
 
-  /// Initializes a dd_rum_config_t with all required settings.
-  ///
-  /// @param application_id The ID of your RUM Application.
-  void dd_rum_config_init(
-    ffi.Pointer<dd_rum_config_t> config,
-    ffi.Pointer<ffi.Char> application_id,
-  ) {
-    return _dd_rum_config_init(config, application_id);
+  /// Returns the number of entries in `headers`. If `headers` is NULL, returns zero.
+  int dd_http_headers_count(ffi.Pointer<dd_http_headers_t> headers) {
+    return _dd_http_headers_count(headers);
   }
 
-  late final _dd_rum_config_initPtr =
+  late final _dd_http_headers_countPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<dd_http_headers_t>)>
+      >('dd_http_headers_count');
+  late final _dd_http_headers_count = _dd_http_headers_countPtr
+      .asFunction<int Function(ffi.Pointer<dd_http_headers_t>)>();
+
+  /// Writes a borrowed view of the entry at `index` into `out_header`, preserving entry
+  /// order and duplicate header names. On success, returns true. If `headers` or
+  /// `out_header` is NULL, or `index` is out of bounds, returns false and clears both
+  /// pointers in `out_header` when it is not NULL.
+  bool dd_http_headers_get(
+    ffi.Pointer<dd_http_headers_t> headers,
+    int index,
+    ffi.Pointer<dd_http_header_t> out_header,
+  ) {
+    return _dd_http_headers_get(headers, index, out_header);
+  }
+
+  late final _dd_http_headers_getPtr =
       _lookup<
         ffi.NativeFunction<
-          ffi.Void Function(ffi.Pointer<dd_rum_config_t>, ffi.Pointer<ffi.Char>)
+          ffi.Bool Function(
+            ffi.Pointer<dd_http_headers_t>,
+            ffi.Size,
+            ffi.Pointer<dd_http_header_t>,
+          )
         >
-      >('dd_rum_config_init');
-  late final _dd_rum_config_init = _dd_rum_config_initPtr
+      >('dd_http_headers_get');
+  late final _dd_http_headers_get = _dd_http_headers_getPtr
       .asFunction<
-        void Function(ffi.Pointer<dd_rum_config_t>, ffi.Pointer<ffi.Char>)
+        bool Function(
+          ffi.Pointer<dd_http_headers_t>,
+          int,
+          ffi.Pointer<dd_http_header_t>,
+        )
       >();
 
-  /// Sets the RUM Application ID, overriding the value passed to dd_rum_config_init().
+  /// Frees `headers` and invalidates all borrowed views obtained from it. If `headers`
+  /// is NULL, has no effect.
+  void dd_http_headers_destroy(ffi.Pointer<dd_http_headers_t> headers) {
+    return _dd_http_headers_destroy(headers);
+  }
+
+  late final _dd_http_headers_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<dd_http_headers_t>)>
+      >('dd_http_headers_destroy');
+  late final _dd_http_headers_destroy = _dd_http_headers_destroyPtr
+      .asFunction<void Function(ffi.Pointer<dd_http_headers_t>)>();
+
+  /// Creates a new Profiling config with default settings. You MUST call
+  /// dd_profiling_config_destroy() when finished with the config.
+  ffi.Pointer<dd_profiling_config_t> dd_profiling_config_create() {
+    return _dd_profiling_config_create();
+  }
+
+  late final _dd_profiling_config_createPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Pointer<dd_profiling_config_t> Function()>
+      >('dd_profiling_config_create');
+  late final _dd_profiling_config_create = _dd_profiling_config_createPtr
+      .asFunction<ffi.Pointer<dd_profiling_config_t> Function()>();
+
+  /// Frees all memory allocated for the given config. A Profiling feature initialized from
+  /// this config is unaffected. Has no effect if `config` is NULL.
+  void dd_profiling_config_destroy(ffi.Pointer<dd_profiling_config_t> config) {
+    return _dd_profiling_config_destroy(config);
+  }
+
+  late final _dd_profiling_config_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<dd_profiling_config_t>)
+        >
+      >('dd_profiling_config_destroy');
+  late final _dd_profiling_config_destroy = _dd_profiling_config_destroyPtr
+      .asFunction<void Function(ffi.Pointer<dd_profiling_config_t>)>();
+
+  /// Registers the Profiling feature with the core of the Datadog SDK. MUST be matched
+  /// with a call to dd_profiling_destroy().
+  ///
+  /// If `config` is NULL, the default configuration values will be used. The caller may
+  /// destroy `config` as soon as this call returns.
+  ///
+  /// The profiler is shared by the whole process, so only one core can use it at a time.
+  /// If another core has already registered Profiling, or if this build has no profiler,
+  /// this logs a diagnostic message and returns NULL, which is safe to pass to all other
+  /// dd_profiling functions.
+  ffi.Pointer<dd_profiling_t> dd_profiling_init(
+    ffi.Pointer<dd_core_t> core,
+    ffi.Pointer<dd_profiling_config_t> config,
+  ) {
+    return _dd_profiling_init(core, config);
+  }
+
+  late final _dd_profiling_initPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<dd_profiling_t> Function(
+            ffi.Pointer<dd_core_t>,
+            ffi.Pointer<dd_profiling_config_t>,
+          )
+        >
+      >('dd_profiling_init');
+  late final _dd_profiling_init = _dd_profiling_initPtr
+      .asFunction<
+        ffi.Pointer<dd_profiling_t> Function(
+          ffi.Pointer<dd_core_t>,
+          ffi.Pointer<dd_profiling_config_t>,
+        )
+      >();
+
+  /// Frees all memory allocated for the Profiling feature handle. The feature itself stays
+  /// registered with the core until the core is destroyed.
+  void dd_profiling_destroy(ffi.Pointer<dd_profiling_t> profiling) {
+    return _dd_profiling_destroy(profiling);
+  }
+
+  late final _dd_profiling_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<dd_profiling_t>)>
+      >('dd_profiling_destroy');
+  late final _dd_profiling_destroy = _dd_profiling_destroyPtr
+      .asFunction<void Function(ffi.Pointer<dd_profiling_t>)>();
+
+  /// Creates a new RUM config with all required settings. You MUST call
+  /// dd_rum_config_destroy() when finished with the config.
+  ///
+  /// @param application_id The ID of your RUM Application, as a UUID string. If the value
+  /// is not a valid UUID, dd_rum_init() will reject the config.
+  ///
+  /// If `application_id` is NULL, returns NULL.
+  ffi.Pointer<dd_rum_config_t> dd_rum_config_create(
+    ffi.Pointer<ffi.Char> application_id,
+  ) {
+    return _dd_rum_config_create(application_id);
+  }
+
+  late final _dd_rum_config_createPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<dd_rum_config_t> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('dd_rum_config_create');
+  late final _dd_rum_config_create = _dd_rum_config_createPtr
+      .asFunction<
+        ffi.Pointer<dd_rum_config_t> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  /// Frees all memory allocated for the given config. A RUM feature initialized from this
+  /// config is unaffected. Has no effect if `config` is NULL.
+  void dd_rum_config_destroy(ffi.Pointer<dd_rum_config_t> config) {
+    return _dd_rum_config_destroy(config);
+  }
+
+  late final _dd_rum_config_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<dd_rum_config_t>)>
+      >('dd_rum_config_destroy');
+  late final _dd_rum_config_destroy = _dd_rum_config_destroyPtr
+      .asFunction<void Function(ffi.Pointer<dd_rum_config_t>)>();
+
+  /// Sets the RUM Application ID, overriding the value passed to dd_rum_config_create().
   void dd_rum_config_set_application_id(
     ffi.Pointer<dd_rum_config_t> config,
     ffi.Pointer<ffi.Char> value,
@@ -2356,10 +2598,10 @@ class DdSdkFfi {
           .asFunction<void Function(ffi.Pointer<dd_rum_config_t>, bool)>();
 
   /// Registers a callback that is notified of changes to RUM state: the active session,
-  /// the anonymous user ID, and the active view. It is invoked once when the SDK starts,
-  /// with the current state, and again whenever any value in dd_rum_context_message_t
-  /// changes. It is never invoked after dd_core_stop() returns. Pass NULL to remove the
-  /// receiver.
+  /// the anonymous user ID, the active view, the user ID, and the account ID. It is
+  /// invoked once when the SDK starts, with the current state, and again whenever any
+  /// value in dd_rum_context_message_t changes. It is never invoked after dd_core_stop()
+  /// returns. Pass NULL to remove the receiver.
   void dd_rum_config_set_context_receiver(
     ffi.Pointer<dd_rum_config_t> config,
     dd_rum_context_receiver_t receiver,
@@ -2419,6 +2661,12 @@ class DdSdkFfi {
 
   /// Registers the RUM feature with the core of the Datadog SDK. MUST be matched with
   /// a call to dd_rum_destroy().
+  ///
+  /// The feature keeps its own copy of the configuration, so the caller may destroy
+  /// `config` as soon as this call returns.
+  ///
+  /// Returns NULL if `core` or `config` is NULL, if the config has no valid application
+  /// ID, or if registration fails. NULL is safe to pass to all other dd_rum functions.
   ffi.Pointer<dd_rum_t> dd_rum_init(
     ffi.Pointer<dd_core_t> core,
     ffi.Pointer<dd_rum_config_t> config,
@@ -2621,6 +2869,138 @@ class DdSdkFfi {
       .asFunction<
         void Function(ffi.Pointer<dd_rum_t>, ffi.Pointer<ffi.Char>)
       >();
+
+  /// Adds the result of evaluating the feature flag `name` to the current view. `name`
+  /// must be a non-empty string.
+  ///
+  /// Feature flag evaluations are local to the active view and are cleared when the view
+  /// is stopped. To add more than one evaluation at the same time, consider using
+  /// dd_rum_add_feature_flag_evaluations() instead.
+  void dd_rum_add_feature_flag_evaluation(
+    ffi.Pointer<dd_rum_t> rum,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<dd_attribute_t> value,
+  ) {
+    return _dd_rum_add_feature_flag_evaluation(rum, name, value);
+  }
+
+  late final _dd_rum_add_feature_flag_evaluationPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_t>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<dd_attribute_t>,
+          )
+        >
+      >('dd_rum_add_feature_flag_evaluation');
+  late final _dd_rum_add_feature_flag_evaluation =
+      _dd_rum_add_feature_flag_evaluationPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_t>,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<dd_attribute_t>,
+            )
+          >();
+
+  /// Creates an empty set of feature flag evaluations. You MUST call
+  /// dd_rum_feature_flag_evaluations_destroy() when finished with it.
+  ffi.Pointer<dd_rum_feature_flag_evaluations_t>
+  dd_rum_feature_flag_evaluations_create() {
+    return _dd_rum_feature_flag_evaluations_create();
+  }
+
+  late final _dd_rum_feature_flag_evaluations_createPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<dd_rum_feature_flag_evaluations_t> Function()
+        >
+      >('dd_rum_feature_flag_evaluations_create');
+  late final _dd_rum_feature_flag_evaluations_create =
+      _dd_rum_feature_flag_evaluations_createPtr
+          .asFunction<
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t> Function()
+          >();
+
+  /// Destroys a set of feature flag evaluations.
+  void dd_rum_feature_flag_evaluations_destroy(
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+  ) {
+    return _dd_rum_feature_flag_evaluations_destroy(evaluations);
+  }
+
+  late final _dd_rum_feature_flag_evaluations_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<dd_rum_feature_flag_evaluations_t>)
+        >
+      >('dd_rum_feature_flag_evaluations_destroy');
+  late final _dd_rum_feature_flag_evaluations_destroy =
+      _dd_rum_feature_flag_evaluations_destroyPtr
+          .asFunction<
+            void Function(ffi.Pointer<dd_rum_feature_flag_evaluations_t>)
+          >();
+
+  /// Sets the result of evaluating the feature flag `name`, replacing any previous value.
+  /// `name` must be a non-empty string; otherwise, the entry is ignored.
+  void dd_rum_feature_flag_evaluations_set(
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<dd_attribute_t> value,
+  ) {
+    return _dd_rum_feature_flag_evaluations_set(evaluations, name, value);
+  }
+
+  late final _dd_rum_feature_flag_evaluations_setPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<dd_attribute_t>,
+          )
+        >
+      >('dd_rum_feature_flag_evaluations_set');
+  late final _dd_rum_feature_flag_evaluations_set =
+      _dd_rum_feature_flag_evaluations_setPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<dd_attribute_t>,
+            )
+          >();
+
+  /// Adds the results of evaluating a set of feature flags to the current view. The
+  /// caller retains ownership of `evaluations`.
+  ///
+  /// Feature flag evaluations are local to the active view and are cleared when the view
+  /// is stopped.
+  void dd_rum_add_feature_flag_evaluations(
+    ffi.Pointer<dd_rum_t> rum,
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+  ) {
+    return _dd_rum_add_feature_flag_evaluations(rum, evaluations);
+  }
+
+  late final _dd_rum_add_feature_flag_evaluationsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_t>,
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+          )
+        >
+      >('dd_rum_add_feature_flag_evaluations');
+  late final _dd_rum_add_feature_flag_evaluations =
+      _dd_rum_add_feature_flag_evaluationsPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_t>,
+              ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+            )
+          >();
 
   /// Stops any active RUM views that have the given key, optionally including the provided
   /// set of custom user attributes in the final event sent for that view.
@@ -3339,6 +3719,7 @@ abstract class dd_site_t {
   static const int DD_SITE_AP2 = 5;
   static const int DD_SITE_US1_FED = 6;
   static const int DD_SITE_US2_FED = 7;
+  static const int DD_SITE_UK1 = 8;
 }
 
 /// Determines how long the SDK will accumulate events in a single batch before releasing
@@ -3364,70 +3745,16 @@ abstract class dd_batch_processing_level_t {
   static const int DD_BATCH_PROCESSING_LEVEL_HIGH = 2;
 }
 
-/// FOR INTERNAL USE ONLY - These values are not part of the public API and may change
-/// without notice. Do not use in production code.
-final class dd_internal_options extends ffi.Struct {
-  @ffi.Bool()
-  external bool flush_http_requests_on_stop;
+final class dd_core_config extends ffi.Opaque {}
 
-  @ffi.Array.multi([256])
-  external ffi.Array<ffi.Char> custom_endpoint_url;
-
-  @ffi.Array.multi([16])
-  external ffi.Array<ffi.Char> source;
-
-  @ffi.Array.multi([32])
-  external ffi.Array<ffi.Char> sdk_version;
-}
-
-/// Top-level configuration options for the Datadog SDK. Initialize with
-/// dd_core_config_init(), then call dd_core_config_set_<value>().
-final class dd_core_config extends ffi.Struct {
-  @ffi.Uint32()
-  external int version;
-
-  external dd_diagnostic_handler_t diagnostic_handler;
-
-  external ffi.Pointer<ffi.Void> diagnostic_handler_userdata;
-
-  @ffi.Int32()
-  external int diagnostic_threshold;
-
-  @ffi.Int32()
-  external int tracking_consent;
-
-  @ffi.Array.multi([512])
-  external ffi.Array<ffi.Char> application_storage_path;
-
-  @ffi.Int32()
-  external int site;
-
-  @ffi.Array.multi([64])
-  external ffi.Array<ffi.Char> client_token;
-
-  @ffi.Array.multi([128])
-  external ffi.Array<ffi.Char> service;
-
-  @ffi.Array.multi([128])
-  external ffi.Array<ffi.Char> env;
-
-  @ffi.Array.multi([128])
-  external ffi.Array<ffi.Char> application_version;
-
-  @ffi.Array.multi([128])
-  external ffi.Array<ffi.Char> variant;
-
-  @ffi.Int32()
-  external int batch_size;
-
-  @ffi.Int32()
-  external int upload_frequency;
-
-  @ffi.Int32()
-  external int batch_processing_level;
-
-  external dd_internal_options_t internal_options;
-}
+/// Top-level configuration options for the Datadog SDK. Create a config with
+/// dd_core_config_create(), set optional values with dd_core_config_set_<value>(), pass
+/// it to dd_core_create(), and then release it with dd_core_config_destroy().
+///
+/// Setters copy any string or byte arguments, so the caller needs to keep those
+/// arguments valid only for the duration of the call. Passing NULL for a string has the
+/// same effect as passing "". Setters have no effect when given a NULL config.
+typedef dd_core_config_t = dd_core_config;
 
 /// Callback function used to handle a single diagnostic message emitted by the SDK. If
 /// you supply a value to dd_core_config_set_diagnostic_handler_userdata(), that value
@@ -3445,14 +3772,6 @@ typedef Dartdd_diagnostic_handler_tFunction =
       ffi.Pointer<ffi.Void> userdata,
     );
 
-/// FOR INTERNAL USE ONLY - These values are not part of the public API and may change
-/// without notice. Do not use in production code.
-typedef dd_internal_options_t = dd_internal_options;
-
-/// Top-level configuration options for the Datadog SDK. Initialize with
-/// dd_core_config_init(), then call dd_core_config_set_<value>().
-typedef dd_core_config_t = dd_core_config;
-
 final class dd_core extends ffi.Opaque {}
 
 /// Top-level interface to the Datadog SDK.
@@ -3462,18 +3781,15 @@ final class dd_core extends ffi.Opaque {}
 /// SDK's background processing.
 typedef dd_core_t = dd_core;
 
-/// Crash reporting configuration struct: initialize with
-/// dd_crash_reporting_config_init(), then call dd_crash_reporting_config_set_<value>().
-final class dd_crash_reporting_config extends ffi.Struct {
-  @ffi.Uint32()
-  external int version;
+final class dd_crash_reporting_config extends ffi.Opaque {}
 
-  @ffi.Array.multi([1024])
-  external ffi.Array<ffi.Char> handler_exe_path;
-}
-
-/// Crash reporting configuration struct: initialize with
-/// dd_crash_reporting_config_init(), then call dd_crash_reporting_config_set_<value>().
+/// Crash Reporting configuration. Create a config with
+/// dd_crash_reporting_config_create(), set optional values with
+/// dd_crash_reporting_config_set_<value>(), pass it to dd_crash_reporting_init(), and
+/// then release it with dd_crash_reporting_config_destroy().
+///
+/// Setters copy any string arguments, so the caller needs to keep those arguments valid
+/// only for the duration of the call. Setters have no effect when given a NULL config.
 typedef dd_crash_reporting_config_t = dd_crash_reporting_config;
 
 final class dd_crash_reporting extends ffi.Opaque {}
@@ -3493,33 +3809,14 @@ abstract class dd_log_level_t {
   static const int DD_LOG_LEVEL_CRITICAL = 5;
 }
 
-/// Logger configuration struct: initialize with dd_logger_config_init(), then call
-/// dd_logger_config_set_<value>().
-final class dd_logger_config extends ffi.Struct {
-  @ffi.Uint32()
-  external int version;
+final class dd_logger_config extends ffi.Opaque {}
 
-  @ffi.Float()
-  external double remote_sample_rate;
-
-  @ffi.Array.multi([128])
-  external ffi.Array<ffi.Char> service;
-
-  @ffi.Array.multi([64])
-  external ffi.Array<ffi.Char> name;
-
-  @ffi.Int32()
-  external int remote_log_threshold;
-
-  @ffi.Size()
-  external int initial_attribute_capacity;
-
-  @ffi.Bool()
-  external bool enrich_with_rum_context;
-}
-
-/// Logger configuration struct: initialize with dd_logger_config_init(), then call
-/// dd_logger_config_set_<value>().
+/// Logger configuration. Create a config with dd_logger_config_create(), set optional
+/// values with dd_logger_config_set_<value>(), pass it to dd_logger_create(), and then
+/// release it with dd_logger_config_destroy().
+///
+/// Setters copy any string arguments, so the caller needs to keep those arguments valid
+/// only for the duration of the call. Setters have no effect when given a NULL config.
 typedef dd_logger_config_t = dd_logger_config;
 
 final class dd_logger extends ffi.Opaque {}
@@ -3547,10 +3844,127 @@ final class dd_log_error extends ffi.Struct {
 /// NULL or empty will be omitted from the resulting event.
 typedef dd_log_error_t = dd_log_error;
 
-/// RUM configuration struct: initialize with dd_rum_config_init(), then call
-/// dd_rum_config_set_<value>().
-/// /
-/// /**
+/// Types of HTTP headers used for trace context injection.
+///
+/// See
+/// https://docs.datadoghq.com/tracing/other_telemetry/rum/?tab=browserrum#opentelemetry-support
+abstract class dd_tracing_header_types_t {
+  /// No tracing headers.
+  static const int DD_TRACING_HEADER_TYPES_NONE = 0;
+
+  /// Datadog's propagator header type.
+  static const int DD_TRACING_HEADER_TYPES_DATADOG = 1;
+
+  /// Open Telemetry B3 single header type.
+  ///
+  /// See: https://github.com/openzipkin/b3-propagation#single-header
+  static const int DD_TRACING_HEADER_TYPES_B3 = 2;
+
+  /// Open Telemetry B3 multiple headers type.
+  ///
+  /// See: https://github.com/openzipkin/b3-propagation#multiple-headers
+  static const int DD_TRACING_HEADER_TYPES_B3_MULTI = 4;
+
+  /// W3C trace context header type.
+  ///
+  /// See: https://www.w3.org/TR/trace-context/
+  static const int DD_TRACING_HEADER_TYPES_TRACE_CONTEXT = 8;
+
+  /// Default header types (Datadog + W3C trace context).
+  static const int DD_TRACING_HEADER_TYPES_DEFAULT = 9;
+}
+
+/// A host for which requests should propagate tracing information using
+/// HTTP headers defined by one or more `dd_tracing_header_types_t`.
+final class dd_first_party_host extends ffi.Struct {
+  /// The host name. Do not include the URL schema (https://, etc) nor a port.
+  external ffi.Pointer<ffi.Char> host;
+
+  /// The required header types. Can be a value of `dd_tracing_header_types_t` or
+  /// an union of them.
+  @ffi.Int32()
+  external int header_types;
+}
+
+/// Holds one or more `dd_first_party_host_t` representing the hosts for which requests
+/// may have trace propagation headers.
+///
+/// A configured host will match any hostname that is either equal to itself,
+/// and any subdomain. As an example, a configured host `example.com` matches itself,
+/// but also `store.example.com` or `cds.example.com`. Note the matching is based on
+/// subdomains, not just string prefix. This means the same configured host
+/// `example.com` does _not_ match `myexample.com`, but matches `my.example.com`.
+///
+/// If a given host matches multiple `dd_first_party_host_t` entries in a
+/// `dd_first_party_hosts_t`, the first match will be used to decide which header types
+/// may be included. This means more specific hosts should come before more generic ones.
+/// As an example, suppose `store.example.com` should propagate B3 single headers, while
+/// all other hosts under `example.com` should use the default headers. The resulting
+/// configuration would be:
+///
+/// const dd_first_party_host_t entries[] = {
+/// {"store.example.com", DD_TRACING_HEADER_TYPES_B3},
+/// {"example.com", DD_TRACING_HEADER_TYPES_DEFAULT}
+/// };
+/// const dd_first_party_hosts_t hosts = {entries, 2};
+///
+/// If the order of the hosts is inverted, `store.example.com` will match the more
+/// generic rule first, and use the default header types.
+final class dd_first_party_hosts extends ffi.Struct {
+  /// Array of `dd_first_party_host_t` as described above.
+  external ffi.Pointer<dd_first_party_host_t> entries;
+
+  /// The number of entries in `entries`.
+  @ffi.Size()
+  external int count;
+}
+
+/// A host for which requests should propagate tracing information using
+/// HTTP headers defined by one or more `dd_tracing_header_types_t`.
+typedef dd_first_party_host_t = dd_first_party_host;
+
+/// Borrowed view of an HTTP header used for distributed tracing. Both strings are
+/// null-terminated and remain valid until the owning `dd_http_headers_t` is destroyed.
+/// Do not modify or free the strings.
+final class dd_http_header extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  external ffi.Pointer<ffi.Char> value;
+}
+
+final class dd_http_headers extends ffi.Opaque {}
+
+/// Immutable collection of HTTP headers. The caller is responsible for releasing the
+/// collection with `dd_http_headers_destroy()` when finished.
+typedef dd_http_headers_t = dd_http_headers;
+
+/// Borrowed view of an HTTP header used for distributed tracing. Both strings are
+/// null-terminated and remain valid until the owning `dd_http_headers_t` is destroyed.
+/// Do not modify or free the strings.
+typedef dd_http_header_t = dd_http_header;
+
+/// Policy for trace injection HTTP headers.
+abstract class dd_trace_injection_policy_t {
+  /// Inject headers on all requests, sampled or not.
+  static const int DD_TRACE_INJECTION_POLICY_ALL = 0;
+
+  /// Only inject headers on sampled requests.
+  static const int DD_TRACE_INJECTION_POLICY_SAMPLED = 1;
+}
+
+final class dd_profiling_config extends ffi.Opaque {}
+
+/// Profiling configuration. It has no settings yet. Create a config with
+/// dd_profiling_config_create(), pass it to dd_profiling_init(), and then release it
+/// with dd_profiling_config_destroy().
+typedef dd_profiling_config_t = dd_profiling_config;
+
+final class dd_profiling extends ffi.Opaque {}
+
+/// Interface to the Datadog SDK's Profiling feature. Use dd_profiling_init() to register
+/// the feature with the core. You MUST call dd_profiling_destroy() when done.
+typedef dd_profiling_t = dd_profiling;
+
 /// Snapshot of RUM state delivered to a dd_rum_context_receiver_t.
 final class dd_rum_context_message extends ffi.Struct {
   /// ID of the active RUM session; all zeroes if none, or if the session isn't sampled.
@@ -3563,24 +3977,22 @@ final class dd_rum_context_message extends ffi.Struct {
   /// ID of the active RUM view; all zeroes if none, or if there is no active, sampled
   /// session.
   external dd_uuid_t view_id;
+
+  /// ID of the current user, as set via dd_core_set_user_info(); an empty string if none
+  /// is set. Never NULL. Valid only for the duration of the callback.
+  external ffi.Pointer<ffi.Char> user_id;
+
+  /// ID of the current account, as set via dd_core_set_account_info(); an empty string
+  /// if none is set. Never NULL. Valid only for the duration of the callback.
+  external ffi.Pointer<ffi.Char> account_id;
 }
 
-final class dd_rum_config extends ffi.Struct {
-  @ffi.Uint32()
-  external int version;
+final class dd_rum_config extends ffi.Opaque {}
 
-  external dd_uuid_t application_id;
-
-  @ffi.Float()
-  external double session_sample_rate;
-
-  @ffi.Bool()
-  external bool track_anonymous_user;
-
-  external dd_rum_context_receiver_t context_receiver;
-
-  external ffi.Pointer<ffi.Void> context_receiver_userdata;
-}
+/// RUM configuration. Create a config with dd_rum_config_create(), set optional values
+/// with dd_rum_config_set_<value>(), pass it to dd_rum_init(), and then release it with
+/// dd_rum_config_destroy(). Setters have no effect when given a NULL config.
+typedef dd_rum_config_t = dd_rum_config;
 
 /// Callback invoked when the RUM state described by dd_rum_context_message_t changes.
 /// Runs on an SDK-internal thread, so it must be thread-safe and should return quickly.
@@ -3599,19 +4011,22 @@ typedef Dartdd_rum_context_receiver_tFunction =
       ffi.Pointer<ffi.Void> userdata,
     );
 
-/// RUM configuration struct: initialize with dd_rum_config_init(), then call
-/// dd_rum_config_set_<value>().
-/// /
-/// /**
 /// Snapshot of RUM state delivered to a dd_rum_context_receiver_t.
 typedef dd_rum_context_message_t = dd_rum_context_message;
-typedef dd_rum_config_t = dd_rum_config;
 
 final class dd_rum extends ffi.Opaque {}
 
 /// Interface to the Datadog SDK's RUM feature. Use dd_rum_init() to register the
 /// RUM feature with the core. You MUST call dd_rum_destroy() when done.
 typedef dd_rum_t = dd_rum;
+
+final class dd_rum_feature_flag_evaluations extends ffi.Opaque {}
+
+/// A set of feature flag evaluations to pass to dd_rum_add_feature_flag_evaluations().
+/// Create one with dd_rum_feature_flag_evaluations_create(), add entries with
+/// dd_rum_feature_flag_evaluations_set(), and release it with
+/// dd_rum_feature_flag_evaluations_destroy().
+typedef dd_rum_feature_flag_evaluations_t = dd_rum_feature_flag_evaluations;
 
 /// Type of user action to be recorded. Action types like 'tap', 'click', 'scroll', and
 /// 'swipe' may be used to record user input. An action of type 'custom' records any
@@ -3697,25 +4112,3 @@ final class dd_version_info extends ffi.Struct {
 /// the current application. All members are guaranteed to be valid, null-terminated
 /// strings with static storage.
 typedef dd_version_info_t = dd_version_info;
-
-const int DATADOG_MAX_APPLICATION_STORAGE_PATH_LEN = 511;
-
-const int DATADOG_MAX_CLIENT_TOKEN_LEN = 63;
-
-const int DATADOG_MAX_SERVICE_LEN = 127;
-
-const int DATADOG_MAX_ENV_LEN = 127;
-
-const int DATADOG_MAX_VERSION_LEN = 127;
-
-const int DATADOG_MAX_VARIANT_LEN = 127;
-
-const int DATADOG_INTERNAL_MAX_CUSTOM_ENDPOINT_URL_LEN = 255;
-
-const int DATADOG_INTERNAL_MAX_SOURCE_LEN = 15;
-
-const int DATADOG_INTERNAL_MAX_SDK_VERSION_LEN = 31;
-
-const int DATADOG_MAX_CRASH_REPORTING_HANDLER_EXE_PATH_LEN = 1023;
-
-const int DATADOG_MAX_LOGGER_NAME_LEN = 63;

@@ -419,7 +419,7 @@ class SwitchNode extends CaptureNode {
           width: side.width.safeRound(),
         ),
         shapeStyle: SRShapeStyle(
-          cornerRadius: attributes.height / 2.0,
+          cornerRadius: (attributes.height / 2.0).finiteOr(),
           backgroundColor: trackColor.toHexString(),
         ),
       ),
@@ -444,7 +444,7 @@ class SwitchNode extends CaptureNode {
           ),
         ),
         shapeStyle: SRShapeStyle(
-          cornerRadius: dotDiameter / 2.0,
+          cornerRadius: (dotDiameter / 2.0).finiteOr(),
           backgroundColor: thumbColor.toHexString(),
         ),
       ),

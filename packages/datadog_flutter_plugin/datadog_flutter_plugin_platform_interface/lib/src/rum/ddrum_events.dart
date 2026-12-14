@@ -24,11 +24,14 @@ class RumViewEvent {
   @JsonKey(fromJson: attributesFromJson)
   final Map<String, Object?> context;
   final int date;
+  @JsonKey(fromJson: _deviceFromJson)
   final RumDevice? device;
   final RumOperatingSystem? os;
+  @JsonKey(defaultValue: '')
   final String service;
   final RumSession session;
   final RumUser? usr;
+  @JsonKey(defaultValue: '')
   final String version;
   final RumViewDetails view;
 
@@ -97,6 +100,7 @@ enum RumConnectivityStatus {
 @commonJsonOptions
 class RumConnectivity {
   final RumCellular? cellular;
+  @JsonKey(defaultValue: <RumConnectivityInterfaces>[])
   final List<RumConnectivityInterfaces> interfaces;
   final RumConnectivityStatus status;
 
@@ -168,6 +172,13 @@ class RumDevice {
   Map<String, dynamic> toJson() => _$RumDeviceToJson(this);
 }
 
+/// Reads a [RumDevice], or null when the event's device has no type, as in
+/// Browser SDK events.
+RumDevice? _deviceFromJson(Map<dynamic, dynamic>? json) =>
+    json == null || json['type'] == null
+    ? null
+    : RumDevice.fromJson(Map<String, dynamic>.from(json));
+
 @commonJsonOptions
 class RumOperatingSystem {
   final String name;
@@ -206,6 +217,7 @@ class RumViewDetails {
   final RumCount action;
   final double? cpuTicksCount;
   final double? cpuTicksPerSecond;
+  @JsonKey(fromJson: _countOrZeroFromJson)
   final RumCount crash;
   final Map<String, int>? customTimings;
   final RumCount error;
@@ -271,6 +283,11 @@ class RumCount {
   Map<String, dynamic> toJson() => _$RumCountToJson(this);
 }
 
+/// Reads a [RumCount], defaulting to zero when the event omits it.
+RumCount _countOrZeroFromJson(Map<dynamic, dynamic>? json) => json == null
+    ? RumCount(count: 0)
+    : RumCount.fromJson(Map<String, dynamic>.from(json));
+
 // This is a common construct in the View event, but has separate types in the schema for
 // build time and raster time. For simplicity we combine them into one type
 @commonJsonOptions
@@ -304,6 +321,7 @@ class RumActionEvent {
   final RumApplication application;
   final RumConnectivity? connectivity;
   final int date;
+  @JsonKey(fromJson: _deviceFromJson)
   final RumDevice? device;
   final RumOperatingSystem? os;
   final String? service;
@@ -429,6 +447,10 @@ class RumActionFrustration {
 class RumResource {
   final int duration;
   final String? id;
+
+  /// The HTTP method of the resource. Empty for resources the platform
+  /// collects without a method, such as images and scripts on Web.
+  @JsonKey(defaultValue: '')
   final String method;
   // Provider
   final int? size;
@@ -462,6 +484,7 @@ class RumResourceEvent {
   final RumApplication application;
   final RumConnectivity? connectivity;
   final int date;
+  @JsonKey(fromJson: _deviceFromJson)
   final RumDevice? device;
   final RumOperatingSystem? os;
   final RumResource resource;
@@ -499,6 +522,7 @@ class RumErrorEvent {
   final RumApplication application;
   final RumConnectivity? connectivity;
   final int date;
+  @JsonKey(fromJson: _deviceFromJson)
   final RumDevice? device;
   final RumError error;
   final RumOperatingSystem? os;
@@ -635,6 +659,7 @@ class RumLongTaskEvent {
   final RumApplication application;
   final RumConnectivity? connectivity;
   final int date;
+  @JsonKey(fromJson: _deviceFromJson)
   final RumDevice? device;
   final RumLongTask longTask;
   final RumOperatingSystem? os;

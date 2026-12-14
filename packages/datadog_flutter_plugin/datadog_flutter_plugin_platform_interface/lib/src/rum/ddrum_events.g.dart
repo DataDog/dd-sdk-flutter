@@ -18,22 +18,20 @@ RumViewEvent _$RumViewEventFromJson(Map json) => RumViewEvent(
         ),
   context: attributesFromJson(json['context'] as Map?),
   date: (json['date'] as num).toInt(),
-  device: json['device'] == null
-      ? null
-      : RumDevice.fromJson(Map<String, dynamic>.from(json['device'] as Map)),
+  device: _deviceFromJson(json['device'] as Map?),
   os: json['os'] == null
       ? null
       : RumOperatingSystem.fromJson(
           Map<String, dynamic>.from(json['os'] as Map),
         ),
-  service: json['service'] as String,
+  service: json['service'] as String? ?? '',
   session: RumSession.fromJson(
     Map<String, dynamic>.from(json['session'] as Map),
   ),
   usr: json['usr'] == null
       ? null
       : RumUser.fromJson(Map<String, dynamic>.from(json['usr'] as Map)),
-  version: json['version'] as String,
+  version: json['version'] as String? ?? '',
   view: RumViewDetails.fromJson(Map<String, dynamic>.from(json['view'] as Map)),
 );
 
@@ -76,9 +74,11 @@ RumConnectivity _$RumConnectivityFromJson(Map json) => RumConnectivity(
       : RumCellular.fromJson(
           Map<String, dynamic>.from(json['cellular'] as Map),
         ),
-  interfaces: (json['interfaces'] as List<dynamic>)
-      .map((e) => $enumDecode(_$RumConnectivityInterfacesEnumMap, e))
-      .toList(),
+  interfaces:
+      (json['interfaces'] as List<dynamic>?)
+          ?.map((e) => $enumDecode(_$RumConnectivityInterfacesEnumMap, e))
+          .toList() ??
+      [],
   status: $enumDecode(_$RumConnectivityStatusEnumMap, json['status']),
 );
 
@@ -192,7 +192,7 @@ RumViewDetails _$RumViewDetailsFromJson(Map json) => RumViewDetails(
   action: RumCount.fromJson(Map<String, dynamic>.from(json['action'] as Map)),
   cpuTicksCount: (json['cpu_ticks_count'] as num?)?.toDouble(),
   cpuTicksPerSecond: (json['cpu_ticks_per_second'] as num?)?.toDouble(),
-  crash: RumCount.fromJson(Map<String, dynamic>.from(json['crash'] as Map)),
+  crash: _countOrZeroFromJson(json['crash'] as Map?),
   customTimings: (json['custom_timings'] as Map?)?.map(
     (k, e) => MapEntry(k as String, (e as num).toInt()),
   ),
@@ -298,9 +298,7 @@ RumActionEvent _$RumActionEventFromJson(Map json) => RumActionEvent(
           Map<String, dynamic>.from(json['connectivity'] as Map),
         ),
   date: (json['date'] as num).toInt(),
-  device: json['device'] == null
-      ? null
-      : RumDevice.fromJson(Map<String, dynamic>.from(json['device'] as Map)),
+  device: _deviceFromJson(json['device'] as Map?),
   os: json['os'] == null
       ? null
       : RumOperatingSystem.fromJson(
@@ -431,7 +429,7 @@ const _$RumFrustrationTypeEnumMap = {
 RumResource _$RumResourceFromJson(Map json) => RumResource(
   duration: (json['duration'] as num).toInt(),
   id: json['id'] as String?,
-  method: json['method'] as String,
+  method: json['method'] as String? ?? '',
   size: (json['size'] as num?)?.toInt(),
   statusCode: (json['status_code'] as num?)?.toInt(),
   type: $enumDecode(_$RumResourceTypeEnumMap, json['type']),
@@ -476,9 +474,7 @@ RumResourceEvent _$RumResourceEventFromJson(Map json) => RumResourceEvent(
           Map<String, dynamic>.from(json['connectivity'] as Map),
         ),
   date: (json['date'] as num).toInt(),
-  device: json['device'] == null
-      ? null
-      : RumDevice.fromJson(Map<String, dynamic>.from(json['device'] as Map)),
+  device: _deviceFromJson(json['device'] as Map?),
   os: json['os'] == null
       ? null
       : RumOperatingSystem.fromJson(
@@ -527,9 +523,7 @@ RumErrorEvent _$RumErrorEventFromJson(Map json) => RumErrorEvent(
           Map<String, dynamic>.from(json['connectivity'] as Map),
         ),
   date: (json['date'] as num).toInt(),
-  device: json['device'] == null
-      ? null
-      : RumDevice.fromJson(Map<String, dynamic>.from(json['device'] as Map)),
+  device: _deviceFromJson(json['device'] as Map?),
   error: RumError.fromJson(Map<String, dynamic>.from(json['error'] as Map)),
   os: json['os'] == null
       ? null
@@ -672,9 +666,7 @@ RumLongTaskEvent _$RumLongTaskEventFromJson(Map json) => RumLongTaskEvent(
           Map<String, dynamic>.from(json['connectivity'] as Map),
         ),
   date: (json['date'] as num).toInt(),
-  device: json['device'] == null
-      ? null
-      : RumDevice.fromJson(Map<String, dynamic>.from(json['device'] as Map)),
+  device: _deviceFromJson(json['device'] as Map?),
   longTask: RumLongTask.fromJson(
     Map<String, dynamic>.from(json['long_task'] as Map),
   ),

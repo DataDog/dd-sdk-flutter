@@ -61,6 +61,10 @@ class DatadogRumPluginTests: XCTestCase {
         let put = RUMMethod.parseFromFlutter("RumHttpMethod.put")
         let delete = RUMMethod.parseFromFlutter("RumHttpMethod.delete")
         let patch = RUMMethod.parseFromFlutter("RumHttpMethod.patch")
+        let trace = RUMMethod.parseFromFlutter("RumHttpMethod.trace")
+        let options = RUMMethod.parseFromFlutter("RumHttpMethod.options")
+        let connect = RUMMethod.parseFromFlutter("RumHttpMethod.connect")
+        let unknown = RUMMethod.parseFromFlutter("unknown")
 
         XCTAssertEqual(post, .post)
         XCTAssertEqual(get, .get)
@@ -68,6 +72,10 @@ class DatadogRumPluginTests: XCTestCase {
         XCTAssertEqual(put, .put)
         XCTAssertEqual(delete, .delete)
         XCTAssertEqual(patch, .patch)
+        XCTAssertEqual(trace, .trace)
+        XCTAssertEqual(options, .options)
+        XCTAssertEqual(connect, .connect)
+        XCTAssertEqual(unknown, .get)
     }
 
     func testAllUserActions_AreParsedCorrectly() {

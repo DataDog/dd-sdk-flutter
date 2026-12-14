@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.4.0-preview.1
+
+### Breaking Changes
+
+- CocoaPods is no longer supported on iOS; apps must build using Swift Package Manager (`--enable-swift-package-manager`) instead.
+- The minimum supported Dart SDK is now 3.10 and the minimum supported Flutter SDK is now 3.38; upgrade your project's SDK constraints before updating to this version.
+
+### Features
+
+- `RumHttpMethod` now includes `trace`, `options`, and `connect`, matching the methods supported by the native iOS and Android SDKs.
+- Distributed trace headers can now include the current user and account id as part of baggage propagation, improving trace sampling.
+- Baggage header propagation (session, user, and account ids) can now be disabled if it causes issues with CSP/CORS or other restrictions.
+- Dependency version constraints are now relaxed, including major version updates, to support newer Dart and Flutter toolchains.
+
+### Fixes
+
+- HTTP requests using methods not recognized by `RumHttpMethod` (such as `OPTIONS`) no longer crash the tracking client; they are now tracked as `GET` and no longer leave orphaned RUM resources.
+- `HttpClient.put(host, port, path)` now correctly sends a PUT request instead of POST, and `HttpClient.delete(host, port, path)` is now tracked and receives tracing headers.
+- RUM resources are now correctly stopped when a response body is discarded via `drain()`, including when the underlying stream errors.
+- HTTP resource errors now report a stable `error.type` (e.g. `SocketException`, `HttpException`) even in obfuscated release builds, instead of a minified class name that changed between builds, so error grouping, facets, and monitors based on `error.type` remain consistent.
+
 ## 3.3.0
 
 ### Features

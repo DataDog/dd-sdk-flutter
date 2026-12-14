@@ -306,7 +306,7 @@ class RadioNode extends CaptureNode {
           width: side.width.safeRound(),
         ),
         shapeStyle: SRShapeStyle(
-          cornerRadius: attributes.height / 2.0,
+          cornerRadius: (attributes.height / 2.0).finiteOr(),
           backgroundColor: backgroundColor.toHexString(),
         ),
       ),
@@ -323,7 +323,7 @@ class RadioNode extends CaptureNode {
           width: dotDiameter,
           height: dotDiameter,
           shapeStyle: SRShapeStyle(
-            cornerRadius: dotDiameter / 2.0,
+            cornerRadius: (dotDiameter / 2.0).finiteOr(),
             backgroundColor: fillColor.toHexString(),
           ),
         ),

@@ -207,7 +207,7 @@ class ContainerNode extends CaptureNode {
     if (style.backgroundColor != null || style.borderWidth != null) {
       shapeStyle = SRShapeStyle(
         backgroundColor: style.backgroundColor ?? srTransparentColorString,
-        cornerRadius: style.cornerRadius,
+        cornerRadius: style.cornerRadius.finiteOr(),
       );
 
       if (style.borderWidth != null) {
