@@ -14,6 +14,7 @@ import 'flag_telemetry_processor.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
 import 'flags_repository.dart';
+import 'json_value.dart';
 import 'split_features.dart';
 
 class DefaultDatadogFlagsClient
@@ -151,6 +152,7 @@ class DefaultDatadogFlagsClient
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    Object? Function(Object?)? objectValueTransform,
   }) {
     FlagsEvaluationContext? evaluationContext;
     final details = resolveDeferringTelemetry(
@@ -159,6 +161,7 @@ class DefaultDatadogFlagsClient
       requestedType: requestedType,
       valueGuard: valueGuard,
       onEvaluationContext: (context) => evaluationContext = context,
+      objectValueTransform: objectValueTransform,
     );
     if (!isShutdown) {
       telemetryProcessor.process(
@@ -176,6 +179,7 @@ class DefaultDatadogFlagsClient
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
     void Function(FlagsEvaluationContext?)? onEvaluationContext,
+    Object? Function(Object?)? objectValueTransform,
   }) {
     final evaluationContext = _repository.context;
     onEvaluationContext?.call(evaluationContext);
@@ -187,6 +191,7 @@ class DefaultDatadogFlagsClient
       requestedType: requestedType,
       evaluationContext: evaluationContext,
       valueGuard: valueGuard,
+      objectValueTransform: objectValueTransform,
       onSuccess: (assignment, context) {
         if (assignment.doLog) {
           exposureAssignment = assignment;
@@ -221,6 +226,7 @@ class DefaultDatadogFlagsClient
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
     required FlagsEvaluationContext? evaluationContext,
+    Object? Function(Object?)? objectValueTransform,
     required void Function(FlagAssignment, FlagsEvaluationContext) onSuccess,
   }) {
     if (isShutdown) {
@@ -278,7 +284,7 @@ class DefaultDatadogFlagsClient
         variationValue.toDouble(),
       FlagVariationType.object
           when assignmentType == FlagVariationType.object =>
-        variationValue,
+        (objectValueTransform ?? sanitizeJsonValue)(variationValue),
       _ => _typeMismatch,
     };
 

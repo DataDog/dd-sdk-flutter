@@ -30,6 +30,13 @@ class MockHttpClientRequest extends Mock implements HttpClientRequest {}
 class MockTrackingHttpClientListener extends Mock
     implements DatadogTrackingHttpClientListener {}
 
+// Thrown by a listener; its toString() also throws, so logging it can't
+// replace the response error.
+class _UnprintableError implements Exception {
+  @override
+  String toString() => throw StateError('toString failed');
+}
+
 class MockHttpClientResponse extends Mock implements HttpClientResponse {
   final StreamController<List<int>> streamController =
       StreamController<List<int>>(sync: true);
@@ -345,6 +352,78 @@ void main() {
         ),
       );
     });
+
+    test('calls stop resource when response is drained', () async {
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+
+      var request = await client.openUrl('get', url);
+      var capturedKey =
+          verify(
+                () => mockRum.startResource(
+                  captureAny(),
+                  RumHttpMethod.get,
+                  url.toString(),
+                  any(),
+                ),
+              ).captured[0]
+              as String;
+
+      final mockResponse = setupMockClientResponse(404);
+      completer.complete(mockResponse);
+      var response = await request.done;
+      final drained = response.drain<void>();
+      mockResponse.streamController.sink.add([12]);
+      await mockResponse.streamController.close();
+      await drained;
+
+      verify(
+        () => mockRum.stopResource(
+          capturedKey,
+          404,
+          RumResourceType.image,
+          88888,
+          any(),
+        ),
+      );
+    });
+
+    test(
+      'calls stop resource with error when drained response errors',
+      () async {
+        var url = Uri.parse('https://test_url/path');
+        final completer = setupMockRequest(url);
+
+        var request = await client.openUrl('get', url);
+        var capturedKey =
+            verify(
+                  () => mockRum.startResource(
+                    captureAny(),
+                    RumHttpMethod.get,
+                    url.toString(),
+                    any(),
+                  ),
+                ).captured[0]
+                as String;
+
+        final mockResponse = setupMockClientResponse(200);
+        completer.complete(mockResponse);
+        var response = await request.done;
+        final error = Error();
+        final drained = expectLater(response.drain<void>(), throwsA(error));
+        mockResponse.streamController.addError(error);
+        await drained;
+
+        verify(
+          () => mockRum.stopResourceWithErrorInfo(
+            capturedKey,
+            error.toString(),
+            error.runtimeType.toString(),
+            any(),
+          ),
+        );
+      },
+    );
 
     test('sets resource type from headers', () async {
       var url = Uri.parse('https://test_url/path');
@@ -692,6 +771,94 @@ void main() {
         verifyNoMoreInteractions(mockRum);
       },
     );
+
+    for (final (method, rumMethod, openRequest) in [
+      (
+        'get',
+        RumHttpMethod.get,
+        (HttpClient c) => c.get('test_url', 80, '/path'),
+      ),
+      (
+        'head',
+        RumHttpMethod.head,
+        (HttpClient c) => c.head('test_url', 80, '/path'),
+      ),
+      (
+        'patch',
+        RumHttpMethod.patch,
+        (HttpClient c) => c.patch('test_url', 80, '/path'),
+      ),
+      (
+        'post',
+        RumHttpMethod.post,
+        (HttpClient c) => c.post('test_url', 80, '/path'),
+      ),
+      (
+        'put',
+        RumHttpMethod.put,
+        (HttpClient c) => c.put('test_url', 80, '/path'),
+      ),
+      (
+        'delete',
+        RumHttpMethod.delete,
+        (HttpClient c) => c.delete('test_url', 80, '/path'),
+      ),
+    ]) {
+      test('$method opens and tracks a $method request', () async {
+        final url = Uri.parse('http://test_url/path');
+        setupMockRequest(url);
+
+        await openRequest(client);
+
+        verify(() => mockClient.openUrl(method, url));
+        verify(
+          () => mockRum.startResource(any(), rumMethod, url.toString(), any()),
+        );
+      });
+    }
+
+    for (final (method, rumMethod) in [
+      ('options', RumHttpMethod.options),
+      ('propfind', RumHttpMethod.get),
+    ]) {
+      test('tracks a $method request as $rumMethod', () async {
+        final url = Uri.parse('https://test_url/path');
+        setupMockRequest(url);
+
+        await client.openUrl(method, url);
+
+        verify(() => mockClient.openUrl(method, url));
+        verify(
+          () => mockRum.startResource(any(), rumMethod, url.toString(), any()),
+        );
+      });
+    }
+
+    test('failure to start resource sends the request untracked', () async {
+      when(
+        () => mockRum.startResource(any(), any(), any(), any()),
+      ).thenThrow(StateError('start failed'));
+      final url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+      final mockListener = MockTrackingHttpClientListener();
+      final client = DatadogTrackingHttpClient(
+        mockDatadog,
+        DdHttpTrackingPluginConfiguration(clientListener: mockListener),
+        mockClient,
+      );
+
+      final request = await client.openUrl('get', url);
+      final mockResponse = setupMockClientResponse(200);
+      completer.complete(mockResponse);
+      final response = await request.done;
+      response.listen((event) {});
+      await mockResponse.streamController.close();
+
+      verify(() => mockClient.openUrl('get', url));
+      verifyNever(() => mockRum.stopResource(any(), any(), any()));
+      verifyNever(() => mockRum.stopResourceWithErrorInfo(any(), any(), any()));
+      verifyZeroInteractions(mockListener);
+    });
 
     test('error on openUrl stops resource with error', () async {
       const error = SocketException('Mock socket exception');
@@ -1538,6 +1705,66 @@ void main() {
         );
       },
     );
+
+    test(
+      'drained response gets the response error when the listener throws',
+      () async {
+        var url = Uri.parse('https://test_url/path');
+        final completer = setupMockRequest(url);
+        final mockListener = MockTrackingHttpClientListener();
+        when(
+          () => mockListener.responseFinished(
+            resourceKey: any(named: 'resourceKey'),
+            response: any(named: 'response'),
+            userAttributes: any(named: 'userAttributes'),
+            error: any(named: 'error'),
+          ),
+        ).thenThrow(_UnprintableError());
+
+        final client = DatadogTrackingHttpClient(
+          mockDatadog,
+          DdHttpTrackingPluginConfiguration(clientListener: mockListener),
+          mockClient,
+        );
+        final request = await client.openUrl('get', url);
+
+        final mockResponse = setupMockClientResponse(200);
+        completer.complete(mockResponse);
+        var response = await request.done;
+        const error = HttpException('connection closed');
+        final drained = expectLater(response.drain<void>(), throwsA(error));
+        mockResponse.streamController.addError(error);
+        await drained;
+      },
+    );
+
+    test('drained response completes when the listener throws', () async {
+      var url = Uri.parse('https://test_url/path');
+      final completer = setupMockRequest(url);
+      final mockListener = MockTrackingHttpClientListener();
+      when(
+        () => mockListener.responseFinished(
+          resourceKey: any(named: 'resourceKey'),
+          response: any(named: 'response'),
+          userAttributes: any(named: 'userAttributes'),
+          error: any(named: 'error'),
+        ),
+      ).thenThrow(_UnprintableError());
+
+      final client = DatadogTrackingHttpClient(
+        mockDatadog,
+        DdHttpTrackingPluginConfiguration(clientListener: mockListener),
+        mockClient,
+      );
+      final request = await client.openUrl('get', url);
+
+      final mockResponse = setupMockClientResponse(200);
+      completer.complete(mockResponse);
+      var response = await request.done;
+      final drained = expectLater(response.drain<void>(), completes);
+      await mockResponse.streamController.close();
+      await drained;
+    });
 
     test(
       'attributes returned from resourceFinished are added to stopResource',

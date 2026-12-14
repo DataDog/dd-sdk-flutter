@@ -18,6 +18,11 @@ class MockDdRum extends Mock implements DatadogRum {}
 // These tests need to use testWidgets because the RumLongTaskObserver
 // automatically registers itself to the WidgetsBindingInterface during init
 void main() {
+  // A real delay longer than the default 100ms threshold. The observer reports
+  // only gaps strictly longer than the threshold, and once the test is warmed
+  // up a 100ms delay can measure as exactly 100ms on CI.
+  const longTaskDelay = Duration(milliseconds: 150);
+
   Future<void> shutdownObserver(
     WidgetTester tester,
     RumLongTaskObserver observer,
@@ -38,7 +43,7 @@ void main() {
     observer.init();
 
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(longTaskDelay);
     });
     await tester.pump(const Duration(milliseconds: 200));
 
@@ -70,13 +75,13 @@ void main() {
     observer.init();
 
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(longTaskDelay);
     });
     await tester.pump(const Duration(milliseconds: 200));
 
     var captured = verify(() => mockRum.reportLongTask(captureAny()));
     // On slow machines (like our CI), these can flake without a high delta
-    expect(captured.captured[0], closeTo(100, 100));
+    expect(captured.captured[0], closeTo(longTaskDelay.inMilliseconds, 100));
 
     await shutdownObserver(tester, observer);
   });

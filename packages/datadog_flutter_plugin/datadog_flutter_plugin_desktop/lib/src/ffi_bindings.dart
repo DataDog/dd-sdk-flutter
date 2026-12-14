@@ -2870,6 +2870,138 @@ class DdSdkFfi {
         void Function(ffi.Pointer<dd_rum_t>, ffi.Pointer<ffi.Char>)
       >();
 
+  /// Adds the result of evaluating the feature flag `name` to the current view. `name`
+  /// must be a non-empty string.
+  ///
+  /// Feature flag evaluations are local to the active view and are cleared when the view
+  /// is stopped. To add more than one evaluation at the same time, consider using
+  /// dd_rum_add_feature_flag_evaluations() instead.
+  void dd_rum_add_feature_flag_evaluation(
+    ffi.Pointer<dd_rum_t> rum,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<dd_attribute_t> value,
+  ) {
+    return _dd_rum_add_feature_flag_evaluation(rum, name, value);
+  }
+
+  late final _dd_rum_add_feature_flag_evaluationPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_t>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<dd_attribute_t>,
+          )
+        >
+      >('dd_rum_add_feature_flag_evaluation');
+  late final _dd_rum_add_feature_flag_evaluation =
+      _dd_rum_add_feature_flag_evaluationPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_t>,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<dd_attribute_t>,
+            )
+          >();
+
+  /// Creates an empty set of feature flag evaluations. You MUST call
+  /// dd_rum_feature_flag_evaluations_destroy() when finished with it.
+  ffi.Pointer<dd_rum_feature_flag_evaluations_t>
+  dd_rum_feature_flag_evaluations_create() {
+    return _dd_rum_feature_flag_evaluations_create();
+  }
+
+  late final _dd_rum_feature_flag_evaluations_createPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<dd_rum_feature_flag_evaluations_t> Function()
+        >
+      >('dd_rum_feature_flag_evaluations_create');
+  late final _dd_rum_feature_flag_evaluations_create =
+      _dd_rum_feature_flag_evaluations_createPtr
+          .asFunction<
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t> Function()
+          >();
+
+  /// Destroys a set of feature flag evaluations.
+  void dd_rum_feature_flag_evaluations_destroy(
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+  ) {
+    return _dd_rum_feature_flag_evaluations_destroy(evaluations);
+  }
+
+  late final _dd_rum_feature_flag_evaluations_destroyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<dd_rum_feature_flag_evaluations_t>)
+        >
+      >('dd_rum_feature_flag_evaluations_destroy');
+  late final _dd_rum_feature_flag_evaluations_destroy =
+      _dd_rum_feature_flag_evaluations_destroyPtr
+          .asFunction<
+            void Function(ffi.Pointer<dd_rum_feature_flag_evaluations_t>)
+          >();
+
+  /// Sets the result of evaluating the feature flag `name`, replacing any previous value.
+  /// `name` must be a non-empty string; otherwise, the entry is ignored.
+  void dd_rum_feature_flag_evaluations_set(
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<dd_attribute_t> value,
+  ) {
+    return _dd_rum_feature_flag_evaluations_set(evaluations, name, value);
+  }
+
+  late final _dd_rum_feature_flag_evaluations_setPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<dd_attribute_t>,
+          )
+        >
+      >('dd_rum_feature_flag_evaluations_set');
+  late final _dd_rum_feature_flag_evaluations_set =
+      _dd_rum_feature_flag_evaluations_setPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<dd_attribute_t>,
+            )
+          >();
+
+  /// Adds the results of evaluating a set of feature flags to the current view. The
+  /// caller retains ownership of `evaluations`.
+  ///
+  /// Feature flag evaluations are local to the active view and are cleared when the view
+  /// is stopped.
+  void dd_rum_add_feature_flag_evaluations(
+    ffi.Pointer<dd_rum_t> rum,
+    ffi.Pointer<dd_rum_feature_flag_evaluations_t> evaluations,
+  ) {
+    return _dd_rum_add_feature_flag_evaluations(rum, evaluations);
+  }
+
+  late final _dd_rum_add_feature_flag_evaluationsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<dd_rum_t>,
+            ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+          )
+        >
+      >('dd_rum_add_feature_flag_evaluations');
+  late final _dd_rum_add_feature_flag_evaluations =
+      _dd_rum_add_feature_flag_evaluationsPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<dd_rum_t>,
+              ffi.Pointer<dd_rum_feature_flag_evaluations_t>,
+            )
+          >();
+
   /// Stops any active RUM views that have the given key, optionally including the provided
   /// set of custom user attributes in the final event sent for that view.
   void dd_rum_stop_view(
@@ -3887,6 +4019,14 @@ final class dd_rum extends ffi.Opaque {}
 /// Interface to the Datadog SDK's RUM feature. Use dd_rum_init() to register the
 /// RUM feature with the core. You MUST call dd_rum_destroy() when done.
 typedef dd_rum_t = dd_rum;
+
+final class dd_rum_feature_flag_evaluations extends ffi.Opaque {}
+
+/// A set of feature flag evaluations to pass to dd_rum_add_feature_flag_evaluations().
+/// Create one with dd_rum_feature_flag_evaluations_create(), add entries with
+/// dd_rum_feature_flag_evaluations_set(), and release it with
+/// dd_rum_feature_flag_evaluations_destroy().
+typedef dd_rum_feature_flag_evaluations_t = dd_rum_feature_flag_evaluations;
 
 /// Type of user action to be recorded. Action types like 'tap', 'click', 'scroll', and
 /// 'swipe' may be used to record user input. An action of type 'custom' records any

@@ -454,6 +454,7 @@ final class DatadogProvider
         valueGuard: (value) => value is Map<String, Object?>,
         onEvaluationContext: (context) =>
             _captureTelemetryContext(flagKey, context),
+        objectValueTransform: _immutableJsonValue,
       ),
     );
     final errorCode = details.error?.openFeatureCode;
@@ -468,7 +469,7 @@ final class DatadogProvider
     }
 
     return openfeature.ResolutionDetails(
-      value: _immutableJsonValue(details.value) as Map<String, Object?>,
+      value: details.value,
       reason: details.reason,
       variant: details.variant,
       flagMetadata: details.flagMetadata,
