@@ -121,6 +121,7 @@ void main() {
   late OpenFeatureAPI api;
   late List<http.Request> requests;
   late Map<String, Object?> flags;
+  late Map<String, Object?> flagEvaluationErrors;
   late List<ExposureEvaluation> evaluations;
 
   Map<String, Object?> feature(
@@ -146,6 +147,7 @@ void main() {
     int serialId = 1,
     bool doLog = true,
     List<Object?>? features,
+    List<Object?>? dependencyEvaluations,
   }) => {
     'allocationKey': 'allocation-a',
     'variationKey': variationKey,
@@ -155,6 +157,7 @@ void main() {
     'doLog': doLog,
     'serialId': serialId,
     'features': ?features,
+    'dependencyEvaluations': ?dependencyEvaluations,
   };
 
   List<Map<String, Object?>> exposureEvents() => [
@@ -188,7 +191,11 @@ void main() {
       return http.Response(
         jsonEncode({
           'data': {
-            'attributes': {'flags': flags},
+            'attributes': {
+              'flags': flags,
+              if (flagEvaluationErrors.isNotEmpty)
+                'flagEvaluationErrors': flagEvaluationErrors,
+            },
           },
         }),
         200,
@@ -305,6 +312,7 @@ void main() {
     api = createIsolatedOpenFeatureAPI();
     requests = [];
     evaluations = [];
+    flagEvaluationErrors = {};
     flags = {
       'flag': assignment(features: holdoutFeatures),
       'plain': assignment(),
@@ -313,6 +321,107 @@ void main() {
   });
 
   tearDown(() => api.shutdown());
+
+  test(
+    'produces ordered dependency telemetry and keeps BYOL root-only',
+    () async {
+      flags = {
+        'flag': assignment(
+          dependencyEvaluations: [
+            {'flagKey': 'parent-a', 'isPresentInAssignment': true},
+            {'flagKey': 'parent-b', 'isPresentInAssignment': false},
+          ],
+        ),
+        'parent-a': assignment(
+          variationKey: 'a',
+          serialId: 9007199254740992,
+          features: [
+            feature('parent.exposure', 'yes', ['EXPOSURE']),
+          ],
+        ),
+        'parent-b': assignment(variationKey: 'b', serialId: 11),
+      };
+      final (client, _) = await start();
+
+      final details = client.getBooleanDetails('flag', false);
+      await api.shutdown();
+
+      expect(details.value, isTrue);
+      expect(evaluations, hasLength(1));
+      expect(evaluations.single.flagKey, 'flag');
+      final evaluatedKeys = [
+        for (final event in evaluationEvents())
+          ((event['flag'] as Map)['key'] as String),
+      ];
+      expect(evaluatedKeys, ['parent-a', 'parent-b', 'flag']);
+      final exposedKeys = [
+        for (final event in exposureEvents())
+          ((event['flag'] as Map)['key'] as String),
+      ];
+      expect(exposedKeys, ['parent-a', 'flag']);
+      if (!isWebFlagsIntake) {
+        expect(exposureEvents().first['serial_id'], 9007199254740992);
+      } else {
+        expect(exposureEvents().first, isNot(contains('serial_id')));
+      }
+      expect(exposureEvents().first['features'], {'parent.exposure': 'yes'});
+    },
+  );
+
+  for (final MapEntry(:key, :value) in {
+    'FLAG_NOT_FOUND': ErrorCode.flagNotFound,
+    'TYPE_MISMATCH': ErrorCode.typeMismatch,
+  }.entries) {
+    test('preserves the service root error code $key', () async {
+      flagEvaluationErrors = {
+        'flag': {'reason': 'ERROR', 'errorCode': key},
+      };
+      final (client, _) = await start();
+
+      final details = client.getBooleanDetails('flag', false);
+      await api.shutdown();
+
+      expect(details.errorCode, value);
+      expect((evaluationEvents().single['error'] as Map)['message'], key);
+    });
+  }
+
+  test(
+    'root failure keeps ordered parent evaluations but suppresses exposures',
+    () async {
+      flags = {'parent-a': assignment(variationKey: 'a', serialId: 10)};
+      flagEvaluationErrors = {
+        'flag': {
+          'reason': 'ERROR',
+          'errorCode': 'GENERAL',
+          'errorMessage': 'safe',
+          'dependencyEvaluations': [
+            {'flagKey': 'parent-a', 'isPresentInAssignment': true},
+            {
+              'flagKey': 'missing',
+              'reason': 'ERROR',
+              'errorCode': 'FLAG_NOT_FOUND',
+            },
+          ],
+        },
+      };
+      final (client, _) = await start();
+
+      final details = client.getBooleanDetails('flag', false);
+      await api.shutdown();
+
+      expect(details.errorCode, ErrorCode.general);
+      expect(details.errorMessage, 'safe');
+      expect(evaluations, hasLength(1));
+      expect(evaluations.single.flagKey, 'flag');
+      final evaluatedKeys = [
+        for (final event in evaluationEvents())
+          ((event['flag'] as Map)['key'] as String),
+      ];
+      expect(evaluatedKeys, ['parent-a', 'missing', 'flag']);
+      expect(exposureEvents(), isEmpty);
+    },
+  );
 
   test('puts only HOOK features under the public metadata prefix', () async {
     final (client, _) = await start();

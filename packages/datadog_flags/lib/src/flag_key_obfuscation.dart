@@ -28,16 +28,32 @@ const supportedFlagsCapabilities = [
 @JsonSerializable(constructor: '_')
 final class FlagKeyObfuscation {
   static const supportedScheme = 'flag-key-sha256-v1';
+  static const supportedDependencyKeyEncryptionScheme =
+      'dependency-key-hkdf-sha256-aes-256-gcm-v1';
   static final _domain = utf8.encode('datadog.feature-flags.flag-key.v1\u0000');
 
   @JsonKey(fromJson: _schemeFromJson)
   final String scheme;
   @JsonKey(fromJson: _saltFromJson)
   final String salt;
+  @JsonKey(
+    name: 'dependencyKeyEncryption',
+    fromJson: _dependencyKeyEncryptionFromJson,
+    toJson: _dependencyKeyEncryptionToJson,
+    includeIfNull: false,
+  )
+  final String? dependencyKeyEncryptionScheme;
   final _lookupKeys = <String, String>{};
   static const _lookupCacheLimit = 1024;
 
-  FlagKeyObfuscation._(this.scheme, this.salt);
+  FlagKeyObfuscation._(
+    this.scheme,
+    this.salt,
+    this.dependencyKeyEncryptionScheme,
+  );
+
+  bool get supportsDependencyKeyEncryption =>
+      dependencyKeyEncryptionScheme == supportedDependencyKeyEncryptionScheme;
 
   factory FlagKeyObfuscation.fromJson(Map<String, Object?> json) =>
       _$FlagKeyObfuscationFromJson(json);
@@ -94,6 +110,12 @@ final class FlagKeyObfuscation {
     return digest;
   }
 }
+
+String? _dependencyKeyEncryptionFromJson(Object? value) =>
+    value is Map ? value['scheme'] as String? : null;
+
+Map<String, Object?>? _dependencyKeyEncryptionToJson(String? value) =>
+    value == null ? null : {'scheme': value};
 
 String _schemeFromJson(Object? value) {
   if (value != FlagKeyObfuscation.supportedScheme) {

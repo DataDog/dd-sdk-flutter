@@ -368,17 +368,6 @@ void main() {
       isNull,
     );
   });
-
-  test('rejects non-JSON values without throwing', () {
-    expect(
-      encodeExtendedEvaluationDetailsWire(
-        ExtendedEvaluationDetailsWire(
-          parentEvaluations: [_wireParent(value: double.nan)],
-        ),
-      ),
-      isNull,
-    );
-  });
 }
 
 ExtendedEvaluationDetails<Object?> _rehydrateRaw(

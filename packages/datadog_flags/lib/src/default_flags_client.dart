@@ -6,10 +6,12 @@
 import 'dart:async';
 
 import 'assignment.dart';
+import 'dependency_evaluation.dart';
 import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
 import 'evaluation_details.dart';
 import 'exposure_logger.dart';
+import 'extended_evaluation_details.dart';
 import 'flag_telemetry_processor.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
@@ -164,8 +166,9 @@ class DefaultDatadogFlagsClient
       objectValueTransform: objectValueTransform,
     );
     if (!isShutdown) {
-      telemetryProcessor.processRoot(
-        normalizeNativeEvaluationDetails(details),
+      final normalized = normalizeNativeEvaluationDetails(details);
+      telemetryProcessor.process(
+        rehydrateEvaluationDetails(normalized, details.flagMetadata),
         evaluationContext,
       );
     }
@@ -211,6 +214,7 @@ class DefaultDatadogFlagsClient
         variant: details.variant,
         reason: details.reason,
         error: details.error,
+        errorMessage: details.errorMessage,
         flagMetadata: {
           ...details.flagMetadata,
           datadogExposureCacheHitMetadata: ?verdict,
@@ -247,19 +251,35 @@ class DefaultDatadogFlagsClient
       );
     }
 
-    final assignment = _repository.flagAssignment(key);
+    final resolution = _repository.flagResolution(key);
+    final assignment = resolution.assignment;
     // Capture before telemetry invokes application-provided callbacks, which
     // may synchronously clear the repository.
     final restoredFromStore = _repository.isRestoredFromStore;
     final evaluationMetadata = _evaluationMetadata(
       observeFullEvaluationData: _repository.observeFullEvaluationData,
     );
+    final dependencyMetadata = _dependencyMetadata(
+      evaluationMetadata,
+      resolution,
+      context,
+    );
+    if (resolution.failure case final failure?) {
+      return FlagDetails(
+        key: key,
+        value: defaultValue,
+        reason: failure.reason,
+        error: _flagEvaluationError(failure.errorCode),
+        errorMessage: failure.errorMessage,
+        flagMetadata: dependencyMetadata,
+      );
+    }
     if (assignment == null) {
       return FlagDetails(
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.flagNotFound,
-        flagMetadata: evaluationMetadata,
+        flagMetadata: dependencyMetadata,
       );
     }
 
@@ -294,7 +314,7 @@ class DefaultDatadogFlagsClient
         key: key,
         value: defaultValue,
         error: FlagEvaluationError.typeMismatch,
-        flagMetadata: evaluationMetadata,
+        flagMetadata: dependencyMetadata,
       );
     }
 
@@ -305,7 +325,7 @@ class DefaultDatadogFlagsClient
       variant: assignment.variationKey,
       reason: restoredFromStore ? 'CACHED' : assignment.reason,
       flagMetadata: {
-        ...evaluationMetadata,
+        ...dependencyMetadata,
         datadogAllocationKeyMetadata: assignment.allocationKey,
         datadogDoLogMetadata: assignment.doLog,
         datadogVariationTypeMetadata: assignment.variationType.wireName,
@@ -326,4 +346,29 @@ class DefaultDatadogFlagsClient
     ),
     datadogObserveFullEvaluationDataMetadata: observeFullEvaluationData,
   };
+
+  Map<String, Object> _dependencyMetadata(
+    Map<String, Object> metadata,
+    FlagResolutionData resolution,
+    FlagsEvaluationContext context,
+  ) {
+    if (resolution.dependencies.isEmpty) return metadata;
+    final encoded = encodeExtendedEvaluationDetailsWire(
+      dependencyWireFromResolution(
+        resolution: resolution,
+        evaluationContext: context,
+        exposureLogger: _exposureLogger,
+      ),
+    );
+    return encoded == null
+        ? metadata
+        : {...metadata, datadogExtendedEvaluationDetailsMetadata: encoded};
+  }
 }
+
+FlagEvaluationError _flagEvaluationError(String code) => switch (code) {
+  'PROVIDER_NOT_READY' => FlagEvaluationError.providerNotReady,
+  'FLAG_NOT_FOUND' => FlagEvaluationError.flagNotFound,
+  'TYPE_MISMATCH' => FlagEvaluationError.typeMismatch,
+  _ => FlagEvaluationError.general,
+};

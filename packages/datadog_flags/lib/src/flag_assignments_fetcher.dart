@@ -45,9 +45,15 @@ class FlagAssignmentsFetcher {
     FlagsEvaluationContext evaluationContext, {
     Future<void>? abortTrigger,
   }) async {
-    final endpoint =
+    final baseEndpoint =
         configuration.customFlagsEndpoint ??
         datadogConfig.flagsEndpoint().replace(path: '/precompute-assignments');
+    final endpoint = baseEndpoint.replace(
+      queryParameters: {
+        ...baseEndpoint.queryParametersAll,
+        'cap_dependent-flags-variant-key': const ['v1'],
+      },
+    );
     final http.Response response;
     try {
       final request =
@@ -84,6 +90,7 @@ class FlagAssignmentsFetcher {
       }
       return PrecomputedAssignments(
         flags: attributes.flags,
+        flagEvaluationErrors: attributes.flagEvaluationErrors,
         createdAt: attributes.createdAt,
         environment: attributes.environment,
         obfuscation: attributes.obfuscation,

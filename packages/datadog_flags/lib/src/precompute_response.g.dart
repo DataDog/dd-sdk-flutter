@@ -26,6 +26,11 @@ PrecomputeAttributes _$PrecomputeAttributesFromJson(
       : DateTime.parse(json['createdAt'] as String),
   environment: _environmentFromJson(json['environment']),
   flags: _flagsFromJson(json['flags'] as Map<String, dynamic>),
+  flagEvaluationErrors: json['flagEvaluationErrors'] == null
+      ? const {}
+      : _flagEvaluationErrorsFromJson(
+          json['flagEvaluationErrors'] as Map<String, dynamic>?,
+        ),
   observeFullEvaluationData:
       json['observeFullEvaluationData'] as bool? ?? false,
 );

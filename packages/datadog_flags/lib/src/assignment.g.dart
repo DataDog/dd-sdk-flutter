@@ -20,6 +20,9 @@ FlagAssignment _$FlagAssignmentFromJson(Map<String, dynamic> json) =>
       features: json['features'] == null
           ? const []
           : SplitFeature.listFromJson(json['features']),
+      dependencyEvaluations: json['dependencyEvaluations'] == null
+          ? const []
+          : DependencyEvaluation.listFromJson(json['dependencyEvaluations']),
     );
 
 Map<String, dynamic> _$FlagAssignmentToJson(FlagAssignment instance) =>
@@ -32,4 +35,5 @@ Map<String, dynamic> _$FlagAssignmentToJson(FlagAssignment instance) =>
       'doLog': instance.doLog,
       'serialId': instance.serialId,
       'features': ?instance._storedFeatures?.map((e) => e.toJson()).toList(),
+      'dependencyEvaluations': ?instance._storedDependencyEvaluations,
     };
