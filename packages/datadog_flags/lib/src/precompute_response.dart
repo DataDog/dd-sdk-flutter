@@ -43,12 +43,15 @@ final class PrecomputeAttributes {
   final Map<String, FlagAssignment> flags;
   @JsonKey(includeFromJson: false)
   final FlagKeyObfuscation? obfuscation;
+  @JsonKey(defaultValue: false)
+  final bool observeFullEvaluationData;
 
   const PrecomputeAttributes({
     this.createdAt,
     this.environment,
     required this.flags,
     this.obfuscation,
+    this.observeFullEvaluationData = false,
   });
 
   factory PrecomputeAttributes.fromJson(Map<String, Object?> json) {
@@ -61,6 +64,7 @@ final class PrecomputeAttributes {
       createdAt: decoded.createdAt,
       environment: decoded.environment,
       obfuscation: obfuscation,
+      observeFullEvaluationData: decoded.observeFullEvaluationData,
     );
   }
 }
