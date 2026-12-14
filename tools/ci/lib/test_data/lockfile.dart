@@ -208,6 +208,13 @@ extension on String {
   }
 }
 
+extension PathOverlap on String {
+  bool overlaps(String other) =>
+      this == other ||
+      p.posix.isWithin(this, other) ||
+      p.posix.isWithin(other, this);
+}
+
 /// The lockfile of the dataset [name]: `<root>/test_data/<name>.lock.json`.
 File lockfileOf(Directory root, String name) =>
     File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'));
@@ -224,9 +231,7 @@ SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {
     if (entity is! File || !name.endsWith(lockfileExtension)) continue;
     final lockfile = Lockfile.read(entity);
     for (final MapEntry(key: dataset, value: other) in lockfiles.entries) {
-      if (other.dest == lockfile.dest ||
-          p.posix.isWithin(other.dest, lockfile.dest) ||
-          p.posix.isWithin(lockfile.dest, other.dest)) {
+      if (lockfile.dest.overlaps(other.dest)) {
         throw LockfileException(
           entity.path,
           '"dest" "${lockfile.dest}" overlaps the dest of $dataset, '

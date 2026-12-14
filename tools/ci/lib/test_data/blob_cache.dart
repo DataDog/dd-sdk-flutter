@@ -7,6 +7,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+/// The folder, relative to the repository root, where the tool keeps its
+/// cache.
+const toolDirectory = '.build/test-data';
+
 Future<String> sha256OfFile(File file) async =>
     (await sha256.bind(file.openRead()).first).toString();
 
@@ -29,7 +33,11 @@ final class BlobCache {
 
   /// `<root>/.build/test-data/blobs`
   BlobCache.inRepository(Directory root)
-    : this(Directory(p.join(root.path, '.build', 'test-data', 'blobs')));
+    : this(
+        Directory(
+          p.joinAll([root.path, ...p.posix.split(toolDirectory), 'blobs']),
+        ),
+      );
 
   final Directory directory;
 

@@ -85,6 +85,9 @@ Future<VerifyResult> verifyDest(Directory root, Lockfile lockfile) async {
 /// hold no tracked file, which an ignore rule wouldn't stop git from seeing.
 Future<String?> destError(Directory root, Lockfile lockfile) async {
   final dest = lockfile.dest;
+  if (dest.overlaps(toolDirectory)) {
+    return '$dest overlaps $toolDirectory, where the tool keeps its cache';
+  }
   final tracked = await Process.run('git', [
     'ls-files',
     '--',

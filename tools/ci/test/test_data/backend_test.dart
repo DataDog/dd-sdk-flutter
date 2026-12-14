@@ -523,6 +523,24 @@ void main() {
       );
     });
 
+    test('keeps a link at a path it would add', () async {
+      final seed = p.join(directory.path, 'seed');
+      Link(p.join(seed, 'ios', '0', 'link.png')).createSync('old.png');
+      await git(['add', '-A'], workingDirectory: seed);
+      await git(['commit', '-q', '-m', 'link'], workingDirectory: seed);
+      await git(['push', '-q', store, 'snapshots'], workingDirectory: seed);
+
+      final added = await backend.writeFiles(repo, 'snapshots', {
+        'ios/0/link.png': bytes('a'),
+      }, message: 'm');
+
+      expect(added, 0);
+      expect(
+        await git(['ls-tree', 'snapshots', 'ios/0/link.png']),
+        startsWith('120000 blob'),
+      );
+    }, testOn: '!windows');
+
     test('fails on an unknown branch', () async {
       expect(
         backend.writeFiles(repo, 'nope', {'a': bytes('a')}, message: 'm'),

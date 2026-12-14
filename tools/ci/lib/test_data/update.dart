@@ -100,11 +100,15 @@ Future<UpdateResult> updateConsumer(
     throw UpdateException('$name is a producer: update it with --from <dir>');
   }
   final resolvedRef = ref ?? lockfile.branch ?? 'HEAD';
-  final (:commit, :files) = await backend.readDirectory(
+  final (:commit, files: snapshot) = await backend.readDirectory(
     lockfile.repo,
     resolvedRef,
     lockfile.source ?? '',
   );
+  final files = {
+    for (final MapEntry(key: path, value: bytes) in snapshot.entries)
+      if (!ignoredFileNames.contains(p.posix.basename(path))) path: bytes,
+  };
   if (files.isEmpty) {
     throw UpdateException(
       '$name: no file under "${lockfile.source}" in ${lockfile.repo} at '

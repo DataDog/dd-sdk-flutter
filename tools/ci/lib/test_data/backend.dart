@@ -320,7 +320,7 @@ final class GitBackend implements TestDataBackend {
       final trees = await _fetchTrees(directory, repo, ref);
       final blobs = {
         for (final MapEntry(key: path, value: blob) in trees.entries)
-          if (wanted(path)) path: blob,
+          if (blob != null && wanted(path)) path: blob,
       };
       final commit = (await git(['rev-parse', 'FETCH_HEAD^{commit}'])).trim();
       if (blobs.isEmpty) {
@@ -355,9 +355,9 @@ final class GitBackend implements TestDataBackend {
   }
 
   /// Fetches [ref]'s trees, but no blobs, into a new repository in
-  /// [directory], as `FETCH_HEAD`, and returns the blob of each of its
-  /// regular files, by path.
-  Future<Map<String, String>> _fetchTrees(
+  /// [directory], as `FETCH_HEAD`, and returns every path it holds, with the
+  /// blob of each regular file, and null for links and submodules.
+  Future<Map<String, String?>> _fetchTrees(
     Directory directory,
     String repo,
     String ref,
@@ -376,15 +376,15 @@ final class GitBackend implements TestDataBackend {
     ]);
     final entries = await git(['ls-tree', '-r', '-z', 'FETCH_HEAD']);
     return {
-      // `<mode> blob <id>\t<path>`
+      // `<mode> <type> <id>\t<path>`
       for (final entry in entries.split('\x00'))
         if (entry.indexOf('\t') case final tab when tab > 0)
-          if (entry.substring(0, tab).split(' ') case [
-            ('100644' || '100755'),
-            'blob',
-            final blob,
-          ])
-            entry.substring(tab + 1): blob,
+          entry.substring(tab + 1): switch (entry
+              .substring(0, tab)
+              .split(' ')) {
+            [('100644' || '100755'), 'blob', final blob] => blob,
+            _ => null,
+          },
     };
   }
 

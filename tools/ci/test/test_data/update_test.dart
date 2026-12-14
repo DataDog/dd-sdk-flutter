@@ -132,6 +132,15 @@ void main() {
     expect(lockfileFile().readAsStringSync(), lockfile.encode());
   });
 
+  test('leaves out files the dest ignores, such as .DS_Store', () async {
+    serve({'a.json': 'a', '.DS_Store': 'x', 'nested/.DS_Store': 'x'});
+
+    final result = await update(consumerOf({}));
+
+    expect(result.current.files.keys, ['a.json']);
+    expect(Lockfile.read(lockfileFile()).files.keys, ['a.json']);
+  });
+
   test('fills the dest when no file changed', () async {
     serve({'a.json': 'a'});
 

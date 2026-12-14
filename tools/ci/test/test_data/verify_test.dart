@@ -146,6 +146,29 @@ void main() {
       );
     });
 
+    for (final overlapping in [
+      '.build',
+      '.build/test-data',
+      '.build/test-data/blobs/data',
+    ]) {
+      test('rejects $overlapping, which overlaps the cache', () async {
+        ignore('.build/');
+        final lockfile = Lockfile(
+          repo: 'DataDog/dd-mobile-session-replay-snapshots',
+          kind: DatasetKind.producer,
+          branch: 'snapshots',
+          prefix: 'flutter',
+          dest: overlapping,
+          files: const {},
+        );
+
+        expect(
+          await destError(root, lockfile),
+          contains('overlaps .build/test-data'),
+        );
+      });
+    }
+
     test('reports git failures outside a repository', () async {
       Directory(p.join(root.path, '.git')).deleteSync(recursive: true);
 
