@@ -3,6 +3,7 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:datadog_flags/datadog_flags.dart';
@@ -264,7 +265,9 @@ void main() {
       'variationType': 'boolean',
       '__dd_allocation_key': 'allocation-a',
       '__dd_do_log': true,
+      '__dd_evaluation_reason': 'TARGETING_MATCH',
       '__dd_split_serial_id': 1,
+      '__dd_exposure_cache_hit': false,
     });
     expect(evaluations.single.features, isEmpty);
   });
@@ -523,6 +526,9 @@ void main() {
     expect([for (final e in evaluations) e.isExposure], [false, true]);
     expect(evaluations.last.isCacheHit, isFalse);
     expect(exposureEvents(), hasLength(1));
+    final events = evaluationEvents();
+    expect(events, hasLength(2));
+    expect(events.where((event) => event['error'] != null), hasLength(1));
   });
 
   test('a failing after hook sends and records nothing', () async {
@@ -542,6 +548,30 @@ void main() {
     expect([for (final e in evaluations) e.isExposure], [false, true]);
     expect(evaluations.last.isCacheHit, isFalse);
     expect(exposureEvents(), hasLength(1));
+    final events = evaluationEvents();
+    expect(events, hasLength(2));
+    expect(events.where((event) => event['error'] != null), hasLength(1));
+  });
+
+  test('shutdown from an after hook sends and records nothing', () async {
+    final (client, provider) = await start();
+
+    expect(
+      client.getBooleanValue(
+        'plain',
+        false,
+        options: EvaluationOptions(
+          hooks: [afterHook((_) => unawaited(provider.shutdown()))],
+        ),
+      ),
+      isTrue,
+    );
+    await api.shutdown();
+
+    expect(evaluations.single.isExposure, isFalse);
+    expect(evaluations.single.shouldSend, isFalse);
+    expect(exposureEvents(), isEmpty);
+    expect(evaluationEvents(), isEmpty);
   });
 
   test('a direct provider call records no exposure', () async {
@@ -586,7 +616,7 @@ void main() {
     },
   );
 
-  test('records nested evaluations of the same flag once', () async {
+  test('admits nested evaluation-time cache misses independently', () async {
     final (client, _) = await start();
     final nested = nestedEvaluationHook(client);
 
@@ -597,8 +627,8 @@ void main() {
     );
     await api.shutdown();
 
-    expect([for (final e in evaluations) e.shouldSend], [true, false]);
-    expect(exposureEvents(), hasLength(1));
+    expect([for (final e in evaluations) e.shouldSend], [true, true]);
+    expect(exposureEvents(), hasLength(2));
   });
 
   test(
@@ -615,30 +645,6 @@ void main() {
       expect(exposureEvents(), isEmpty);
     },
   );
-
-  test('keeps the verdict when recording the exposure throws', () async {
-    var readsUntilThrow = 0;
-    final (client, _) = await start(
-      trackEvaluations: false,
-      dateProvider: () {
-        if (readsUntilThrow == 1) {
-          readsUntilThrow = 0;
-          throw StateError('clock failed');
-        }
-        if (readsUntilThrow > 1) readsUntilThrow -= 1;
-        return DateTime.now();
-      },
-    );
-
-    // The first read stamps the evaluation details; the second belongs to the
-    // exposure writer whose failure must not change the captured verdict.
-    readsUntilThrow = 2;
-    expect(client.getBooleanValue('plain', false), isTrue);
-    client.getBooleanValue('plain', false);
-
-    expect([for (final e in evaluations) e.shouldSend], [true, false]);
-    expect([for (final e in evaluations) e.isCacheHit], [false, true]);
-  });
 
   test('a failing callback does not affect the evaluation', () async {
     final logger = _MockLogger();
@@ -856,7 +862,9 @@ void main() {
         'variationType': 'boolean',
         '__dd_allocation_key': 'allocation-a',
         '__dd_do_log': true,
+        '__dd_evaluation_reason': 'TARGETING_MATCH',
         '__dd_split_serial_id': 1,
+        '__dd_exposure_cache_hit': false,
         '__dd_feature.holdout.key': 'holdout-1',
         '__dd_feature.holdout.assignment_group': 'status_quo',
         '__dd_feature.holdout.should_include_in_holdout_analysis': false,
@@ -864,6 +872,13 @@ void main() {
         '__dd_evaluation_feature.evaluation.only': 3.0,
       });
       expect(exposureEvents(), hasLength(1));
+      final evaluation = evaluationEvents().single;
+      expect(evaluation['evaluation_count'], 2);
+      expect(
+        evaluation['targeting_key'],
+        'sha256_c6c289e49e9c05b2145860387b73bcb18df43fb09a1e4a4a9713c76c88bb541b',
+      );
+      expect(evaluation['context'], isNot(contains('evaluation')));
     });
   });
 

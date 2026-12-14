@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:datadog_flags/datadog_flags.dart';
 import 'package:datadog_flags/src/assignment.dart';
 import 'package:datadog_flags/src/evaluation_aggregator.dart';
+import 'package:datadog_flags/src/evaluation_details.dart';
 import 'package:datadog_flags/src/flags_runtime.dart';
 import 'package:datadog_flags/src/intake_platform.dart';
 import 'package:datadog_flags/src/sdk_metadata.dart';
@@ -17,6 +18,225 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('applies normalized evaluation privacy policy', () async {
+    final requests = <http.Request>[];
+    final aggregator = _aggregator(requests: requests);
+    addTearDown(aggregator.shutdown);
+    const context = FlagsEvaluationContext(
+      targetingKey: 'user-1',
+      attributes: {'plan': 'pro'},
+    );
+
+    for (final level in TelemetryDetailLevel.values) {
+      aggregator.recordDetails(
+        details: DatadogFlagEvaluationDetails<Object?>(
+          flagKey: level.name,
+          value: true,
+          valueType: DatadogFlagValueType.boolean,
+          variant: 'on',
+          reason: 'TARGETING_MATCH',
+          evaluatedAtMs: 123,
+          telemetryPolicy: TelemetryPolicy(evaluations: level),
+          allocationKey: 'allocation-a',
+          doLog: true,
+          isPresentInAssignment: true,
+        ),
+        evaluationContext: context,
+      );
+    }
+    await aggregator.flush();
+
+    final events = _flagEvaluations(_evaluationRequests(requests).single);
+    expect(events.map((event) => (event['flag']! as Map)['key']), [
+      'anonymous',
+      'pseudonymous',
+      'full',
+    ]);
+    final anonymous = events[0];
+    expect(anonymous['targeting_key'], '');
+    expect(
+      anonymous['context'] as Map? ?? const {},
+      isNot(contains('evaluation')),
+    );
+    final pseudonymous = events[1];
+    expect(
+      pseudonymous['targeting_key'],
+      'sha256_c6c289e49e9c05b2145860387b73bcb18df43fb09a1e4a4a9713c76c88bb541b',
+    );
+    expect(
+      pseudonymous['context'] as Map? ?? const {},
+      isNot(contains('evaluation')),
+    );
+    final full = events[2];
+    expect(full['targeting_key'], 'user-1');
+    expect(full['context'], containsPair('evaluation', {'plan': 'pro'}));
+  });
+
+  test('distinguishes configured DEFAULT from a runtime default', () async {
+    final requests = <http.Request>[];
+    final aggregator = _aggregator(requests: requests);
+    addTearDown(aggregator.shutdown);
+    const context = FlagsEvaluationContext(targetingKey: 'user-1');
+
+    for (final (flagKey, allocationKey, variant) in [
+      ('configured', 'allocation-a', 'control'),
+      ('runtime', null, null),
+      ('empty-allocation', '', 'control'),
+      ('empty-variant', 'allocation-b', ''),
+    ]) {
+      aggregator.recordDetails(
+        details: DatadogFlagEvaluationDetails<Object?>(
+          flagKey: flagKey,
+          value: false,
+          valueType: DatadogFlagValueType.boolean,
+          variant: variant,
+          reason: 'DEFAULT',
+          evaluatedAtMs: 123,
+          telemetryPolicy: const TelemetryPolicy(
+            evaluations: TelemetryDetailLevel.full,
+          ),
+          allocationKey: allocationKey,
+          doLog: false,
+          isPresentInAssignment: variant != null,
+        ),
+        evaluationContext: context,
+      );
+    }
+    await aggregator.flush();
+
+    final events = _flagEvaluations(_evaluationRequests(requests).single);
+    final configured = events.singleWhere(
+      (event) => (event['flag']! as Map)['key'] == 'configured',
+    );
+    expect(configured['runtime_default_used'], isNull);
+    expect(configured['allocation'], {'key': 'allocation-a'});
+    expect(configured['variant'], {'key': 'control'});
+    for (final flagKey in ['runtime', 'empty-allocation', 'empty-variant']) {
+      final runtime = events.singleWhere(
+        (event) => (event['flag']! as Map)['key'] == flagKey,
+      );
+      expect(runtime['runtime_default_used'], isTrue);
+      expect(runtime['allocation'], isNull);
+      expect(runtime['variant'], isNull);
+    }
+  });
+
+  for (final runtimeFirst in [false, true]) {
+    test('does not aggregate runtime defaults with successful evaluations '
+        '(runtime first: $runtimeFirst)', () async {
+      final requests = <http.Request>[];
+      final aggregator = _aggregator(requests: requests);
+      addTearDown(aggregator.shutdown);
+      const context = FlagsEvaluationContext(targetingKey: 'user-1');
+      final successful = DatadogFlagEvaluationDetails<Object?>(
+        flagKey: 'flag',
+        value: false,
+        valueType: DatadogFlagValueType.boolean,
+        reason: 'STATIC',
+        evaluatedAtMs: 123,
+        telemetryPolicy: const TelemetryPolicy(),
+        doLog: false,
+        isPresentInAssignment: false,
+      );
+      final runtimeDefault = DatadogFlagEvaluationDetails<Object?>(
+        flagKey: 'flag',
+        value: false,
+        valueType: DatadogFlagValueType.boolean,
+        reason: 'DEFAULT',
+        evaluatedAtMs: 124,
+        telemetryPolicy: const TelemetryPolicy(),
+        doLog: false,
+        isPresentInAssignment: false,
+      );
+
+      for (final details
+          in runtimeFirst
+              ? [runtimeDefault, successful]
+              : [successful, runtimeDefault]) {
+        aggregator.recordDetails(details: details, evaluationContext: context);
+      }
+      await aggregator.flush();
+
+      final events = _flagEvaluations(_evaluationRequests(requests).single);
+      expect(events, hasLength(2));
+      expect(events.map((event) => event['runtime_default_used']).toSet(), {
+        null,
+        true,
+      });
+      expect(events.map((event) => event['evaluation_count']), everyElement(1));
+    });
+  }
+
+  test(
+    'aggregates evaluation bounds by timestamp rather than arrival',
+    () async {
+      final requests = <http.Request>[];
+      final aggregator = _aggregator(requests: requests);
+      addTearDown(aggregator.shutdown);
+
+      for (final timestamp in [200, 100]) {
+        aggregator.recordDetails(
+          details: DatadogFlagEvaluationDetails<Object?>(
+            flagKey: 'flag',
+            value: true,
+            variant: 'on',
+            reason: 'TARGETING_MATCH',
+            evaluatedAtMs: timestamp,
+            telemetryPolicy: const TelemetryPolicy(),
+            allocationKey: 'allocation',
+            targetingRuleKey: 'rule',
+            doLog: true,
+            isPresentInAssignment: true,
+          ),
+          evaluationContext: const FlagsEvaluationContext(targetingKey: 'user'),
+        );
+      }
+      await aggregator.flush();
+
+      final event = _flagEvaluations(
+        _evaluationRequests(requests).single,
+      ).single;
+      expect(event['first_evaluation'], 100);
+      expect(event['last_evaluation'], 200);
+      expect(event['evaluation_count'], 2);
+    },
+  );
+
+  test(
+    'does not aggregate evaluations from different targeting rules',
+    () async {
+      final requests = <http.Request>[];
+      final aggregator = _aggregator(requests: requests);
+      addTearDown(aggregator.shutdown);
+
+      for (final rule in ['rule-a', 'rule-b']) {
+        aggregator.recordDetails(
+          details: DatadogFlagEvaluationDetails<Object?>(
+            flagKey: 'flag',
+            value: true,
+            variant: 'on',
+            reason: 'TARGETING_MATCH',
+            evaluatedAtMs: 100,
+            telemetryPolicy: const TelemetryPolicy(),
+            allocationKey: 'allocation',
+            targetingRuleKey: rule,
+            doLog: true,
+            isPresentInAssignment: true,
+          ),
+          evaluationContext: const FlagsEvaluationContext(targetingKey: 'user'),
+        );
+      }
+      await aggregator.flush();
+
+      final events = _flagEvaluations(_evaluationRequests(requests).single);
+      expect(events, hasLength(2));
+      expect(events.map((event) => event['targeting_rule']), [
+        {'key': 'rule-a'},
+        {'key': 'rule-b'},
+      ]);
+    },
+  );
+
   test('batch and periodic triggers preserve increasing backoff', () async {
     EvaluationAggregator.maxBatchSize = 1;
     final requests = <http.Request>[];
@@ -219,37 +439,75 @@ void main() {
     expect(evaluation['evaluation_count'], 3);
   });
 
-  test('keeps runtime-default and error evaluations separate', () async {
-    final requests = <http.Request>[];
-    final aggregator = _aggregator(requests: requests);
-    addTearDown(aggregator.shutdown);
+  test(
+    'distinguishes configured, runtime-default, and error results',
+    () async {
+      final requests = <http.Request>[];
+      final aggregator = _aggregator(requests: requests);
+      addTearDown(aggregator.shutdown);
 
-    aggregator.recordEvaluation(
-      flagKey: 'checkout.enabled',
-      assignment: _assignment(reason: 'DEFAULT'),
-      evaluationContext: const FlagsEvaluationContext(targetingKey: 'user-123'),
-      error: null,
-    );
-    aggregator.recordEvaluation(
-      flagKey: 'checkout.enabled',
-      assignment: _assignment(),
-      evaluationContext: const FlagsEvaluationContext(targetingKey: 'user-123'),
-      error: FlagEvaluationError.typeMismatch.code,
-    );
+      aggregator.recordEvaluation(
+        flagKey: 'configured',
+        assignment: _assignment(reason: 'DEFAULT'),
+        evaluationContext: const FlagsEvaluationContext(
+          targetingKey: 'user-123',
+        ),
+        error: null,
+      );
+      aggregator.recordEvaluation(
+        flagKey: 'runtime',
+        assignment: null,
+        evaluationContext: const FlagsEvaluationContext(
+          targetingKey: 'user-123',
+        ),
+        error: null,
+      );
+      aggregator.recordEvaluation(
+        flagKey: 'runtime-missing-id',
+        assignment: _assignment(reason: 'DEFAULT', variationKey: ''),
+        evaluationContext: const FlagsEvaluationContext(
+          targetingKey: 'user-123',
+        ),
+        error: null,
+      );
+      aggregator.recordEvaluation(
+        flagKey: 'error',
+        assignment: _assignment(),
+        evaluationContext: const FlagsEvaluationContext(
+          targetingKey: 'user-123',
+        ),
+        error: FlagEvaluationError.typeMismatch.code,
+      );
 
-    await aggregator.flush();
+      await aggregator.flush();
 
-    final evaluations = _flagEvaluations(_evaluationRequests(requests).single);
-    expect(evaluations, hasLength(2));
-    expect(
-      evaluations.map((evaluation) => evaluation['runtime_default_used']),
-      everyElement(isTrue),
-    );
-    expect(
-      evaluations.map((evaluation) => evaluation['error']),
-      contains(equals({'message': FlagEvaluationError.typeMismatch.code})),
-    );
-  });
+      final evaluations = _flagEvaluations(
+        _evaluationRequests(requests).single,
+      );
+      expect(evaluations, hasLength(4));
+      final configured = evaluations.singleWhere(
+        (evaluation) => (evaluation['flag']! as Map)['key'] == 'configured',
+      );
+      expect(configured['runtime_default_used'], isNull);
+      expect(configured['allocation'], {'key': 'allocation-a'});
+      final runtimeDefault = evaluations.singleWhere(
+        (evaluation) => (evaluation['flag']! as Map)['key'] == 'runtime',
+      );
+      expect(runtimeDefault['runtime_default_used'], isTrue);
+      expect(runtimeDefault['allocation'], isNull);
+      final missingIdDefault = evaluations.singleWhere(
+        (evaluation) =>
+            (evaluation['flag']! as Map)['key'] == 'runtime-missing-id',
+      );
+      expect(missingIdDefault['runtime_default_used'], isTrue);
+      expect(missingIdDefault['allocation'], isNull);
+      expect(missingIdDefault['variant'], isNull);
+      expect(
+        evaluations.map((evaluation) => evaluation['error']),
+        contains(equals({'message': FlagEvaluationError.typeMismatch.code})),
+      );
+    },
+  );
 
   test(
     'restores failed uploads and merges matching later evaluations',
@@ -423,10 +681,14 @@ DatadogFlagsConfig _datadogConfig() {
   );
 }
 
-FlagAssignment _assignment({String reason = 'TARGETING_MATCH'}) {
+FlagAssignment _assignment({
+  String reason = 'TARGETING_MATCH',
+  String allocationKey = 'allocation-a',
+  String variationKey = 'enabled',
+}) {
   return FlagAssignment.fromJson({
-    'allocationKey': 'allocation-a',
-    'variationKey': 'enabled',
+    'allocationKey': allocationKey,
+    'variationKey': variationKey,
     'variationType': 'boolean',
     'variationValue': true,
     'reason': reason,

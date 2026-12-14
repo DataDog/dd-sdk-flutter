@@ -6,10 +6,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
+import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart'
+    as openfeature;
 
 import 'assignment.dart';
 import 'evaluation_context.dart';
+import 'evaluation_details.dart';
 import 'flags_runtime.dart';
 import 'intake_request.dart';
 import 'json_value.dart';
@@ -60,16 +64,24 @@ class EvaluationAggregator {
     }
 
     final now = configuration.dateProvider().millisecondsSinceEpoch;
+    final runtimeDefaultUsed =
+        error != null ||
+        assignment == null ||
+        (assignment.reason == 'DEFAULT' &&
+            (assignment.allocationKey.isEmpty ||
+                assignment.variationKey.isEmpty));
     final features = error == null && assignment != null
         ? assignment.features.forDestination(SplitFeatureDestination.evaluation)
         : const <String, Object>{};
     final key = _aggregationKey(
       flagKey: flagKey,
-      allocationKey: assignment?.allocationKey,
-      variantKey: assignment?.variationKey,
+      allocationKey: runtimeDefaultUsed ? null : assignment.allocationKey,
+      variantKey: runtimeDefaultUsed ? null : assignment.variationKey,
+      targetingRuleKey: null,
       evaluationContext: evaluationContext,
       error: error,
       features: features,
+      runtimeDefaultUsed: runtimeDefaultUsed,
     );
     final existing = _aggregations[key];
     if (existing != null) {
@@ -78,13 +90,11 @@ class EvaluationAggregator {
       return;
     }
 
-    final runtimeDefaultUsed =
-        assignment == null || assignment.reason == 'DEFAULT' || error != null;
     _aggregations[key] = _AggregatedEvaluation(
       aggregationKey: key,
       flagKey: flagKey,
-      variantKey: assignment?.variationKey,
-      allocationKey: assignment?.allocationKey,
+      variantKey: runtimeDefaultUsed ? null : assignment.variationKey,
+      allocationKey: runtimeDefaultUsed ? null : assignment.allocationKey,
       targetingKey: evaluationContext?.targetingKey ?? '',
       error: error,
       attributes: evaluationContext?.attributes ?? const {},
@@ -95,6 +105,87 @@ class EvaluationAggregator {
       runtimeDefaultUsed: runtimeDefaultUsed,
     );
 
+    if (_aggregations.length >= maxBatchSize) {
+      unawaited(_flushPendingEvaluations(rescheduleOnFailure: true));
+    }
+  }
+
+  /// Records an evaluation from lifecycle-neutral normalized details.
+  void recordDetails({
+    required DatadogFlagEvaluationDetails<Object?> details,
+    required FlagsEvaluationContext? evaluationContext,
+  }) {
+    if (!runtime.configuration.trackEvaluations) return;
+    final level = details.telemetryPolicy.evaluations;
+    if (level == TelemetryDetailLevel.none) return;
+
+    final rawTargetingKey = evaluationContext?.targetingKey ?? '';
+    final targetingKey = switch (level) {
+      TelemetryDetailLevel.none || TelemetryDetailLevel.anonymous => '',
+      TelemetryDetailLevel.pseudonymous when rawTargetingKey.isNotEmpty =>
+        'sha256_${sha256.convert(utf8.encode(rawTargetingKey))}',
+      TelemetryDetailLevel.pseudonymous => '',
+      TelemetryDetailLevel.full => rawTargetingKey,
+    };
+    final attributes = level == TelemetryDetailLevel.full
+        ? evaluationContext?.attributes ?? const <String, Object?>{}
+        : const <String, Object?>{};
+    final error =
+        details.errorCode?.intakeName ??
+        (details.reason == 'ERROR' ? details.errorMessage ?? 'GENERAL' : null);
+    final features = error == null
+        ? details.features?.evaluationEvent ?? const <String, Object>{}
+        : const <String, Object>{};
+    final runtimeDefaultUsed =
+        error != null ||
+        (details.reason == 'DEFAULT' &&
+            (details.allocationKey == null ||
+                details.allocationKey!.isEmpty ||
+                details.variant == null ||
+                details.variant!.isEmpty));
+    final allocationKey = runtimeDefaultUsed ? null : details.allocationKey;
+    final variantKey = runtimeDefaultUsed ? null : details.variant;
+    final normalizedContext = FlagsEvaluationContext(
+      targetingKey: targetingKey,
+      attributes: attributes,
+    );
+    final key = _aggregationKey(
+      flagKey: details.flagKey,
+      allocationKey: allocationKey,
+      variantKey: variantKey,
+      targetingRuleKey: runtimeDefaultUsed ? null : details.targetingRuleKey,
+      evaluationContext: normalizedContext,
+      error: error,
+      features: features,
+      runtimeDefaultUsed: runtimeDefaultUsed,
+    );
+    final existing = _aggregations[key];
+    if (existing != null) {
+      existing.evaluationCount += 1;
+      existing.firstEvaluation =
+          existing.firstEvaluation < details.evaluatedAtMs
+          ? existing.firstEvaluation
+          : details.evaluatedAtMs;
+      existing.lastEvaluation = existing.lastEvaluation > details.evaluatedAtMs
+          ? existing.lastEvaluation
+          : details.evaluatedAtMs;
+      return;
+    }
+    _aggregations[key] = _AggregatedEvaluation(
+      aggregationKey: key,
+      flagKey: details.flagKey,
+      variantKey: variantKey,
+      allocationKey: allocationKey,
+      targetingKey: targetingKey,
+      error: error,
+      attributes: attributes,
+      features: features,
+      firstEvaluation: details.evaluatedAtMs,
+      lastEvaluation: details.evaluatedAtMs,
+      evaluationCount: 1,
+      runtimeDefaultUsed: runtimeDefaultUsed,
+      targetingRuleKey: runtimeDefaultUsed ? null : details.targetingRuleKey,
+    );
     if (_aggregations.length >= maxBatchSize) {
       unawaited(_flushPendingEvaluations(rescheduleOnFailure: true));
     }
@@ -302,20 +393,37 @@ class EvaluationAggregator {
   }
 }
 
+extension on openfeature.ErrorCode {
+  String get intakeName => switch (this) {
+    openfeature.ErrorCode.providerNotReady => 'PROVIDER_NOT_READY',
+    openfeature.ErrorCode.flagNotFound => 'FLAG_NOT_FOUND',
+    openfeature.ErrorCode.parseError => 'PARSE_ERROR',
+    openfeature.ErrorCode.typeMismatch => 'TYPE_MISMATCH',
+    openfeature.ErrorCode.targetingKeyMissing => 'TARGETING_KEY_MISSING',
+    openfeature.ErrorCode.invalidContext => 'INVALID_CONTEXT',
+    openfeature.ErrorCode.providerFatal => 'PROVIDER_FATAL',
+    openfeature.ErrorCode.general => 'GENERAL',
+  };
+}
+
 String _aggregationKey({
   required String flagKey,
   required String? allocationKey,
   required String? variantKey,
+  required String? targetingRuleKey,
   required FlagsEvaluationContext? evaluationContext,
   required String? error,
   required Map<String, Object> features,
+  required bool runtimeDefaultUsed,
 }) {
   return jsonEncode({
     'flagKey': flagKey,
     'variantKey': variantKey,
     'allocationKey': allocationKey,
+    'targetingRuleKey': targetingRuleKey,
     'targetingKey': evaluationContext?.targetingKey ?? '',
     'error': error,
+    'runtimeDefaultUsed': runtimeDefaultUsed,
     'context': _sortedJson(evaluationContext?.attributes ?? const {}),
     if (features.isNotEmpty) 'features': _sortedJson(features),
   });
@@ -334,6 +442,7 @@ class _AggregatedEvaluation {
   int lastEvaluation;
   int evaluationCount;
   final bool runtimeDefaultUsed;
+  final String? targetingRuleKey;
 
   _AggregatedEvaluation({
     required this.aggregationKey,
@@ -348,6 +457,7 @@ class _AggregatedEvaluation {
     required this.lastEvaluation,
     required this.evaluationCount,
     required this.runtimeDefaultUsed,
+    this.targetingRuleKey,
   });
 
   Map<String, Object?> toJson() {
@@ -365,7 +475,9 @@ class _AggregatedEvaluation {
       'evaluation_count': evaluationCount,
       'variant': includeAssignment ? {'key': variantKey} : null,
       'allocation': includeAssignment ? {'key': allocationKey} : null,
-      'targeting_rule': null,
+      'targeting_rule': targetingRuleKey == null
+          ? null
+          : {'key': targetingRuleKey},
       'targeting_key': targetingKey,
       'runtime_default_used': runtimeDefaultUsed ? true : null,
       'error': error == null ? null : {'message': error},

@@ -3,6 +3,7 @@
 // developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2019-Present Datadog, Inc.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:datadog_flags_flutter/datadog_flags_flutter.dart';
@@ -30,6 +31,19 @@ final class _ThrowingAfterHook extends HookAdapter {
   ) => throw StateError('after hook failed');
 }
 
+final class _ShutdownAfterHook extends HookAdapter {
+  final DatadogProvider provider;
+
+  _ShutdownAfterHook(this.provider);
+
+  @override
+  void after(
+    HookContext context,
+    FlagEvaluationDetails<Object> details,
+    HookHints hints,
+  ) => unawaited(provider.shutdown());
+}
+
 void main() {
   setUpAll(() => registerFallbackValue(EvaluationContext.empty));
 
@@ -51,6 +65,29 @@ void main() {
           value: true,
           variant: 'on',
           reason: 'TARGETING_MATCH',
+          flagMetadata: const {'__dd_observe_full_evaluation_data': true},
+        ),
+        'enabled-anonymous' => ResolutionDetails(
+          value: true,
+          variant: 'on',
+          reason: 'TARGETING_MATCH',
+          flagMetadata: const {
+            '__dd_telemetry_policy.evaluations': 'ANONYMOUS',
+          },
+        ),
+        'enabled-pseudonymous' => ResolutionDetails(
+          value: true,
+          variant: 'on',
+          reason: 'TARGETING_MATCH',
+          flagMetadata: const {
+            '__dd_telemetry_policy.evaluations': 'PSEUDONYMOUS',
+          },
+        ),
+        'enabled-none' => ResolutionDetails(
+          value: true,
+          variant: 'on',
+          reason: 'TARGETING_MATCH',
+          flagMetadata: const {'__dd_telemetry_policy.evaluations': 'NONE'},
         ),
         'error-with-variant' => ResolutionDetails(
           value: false,
@@ -64,6 +101,11 @@ void main() {
           reason: 'ERROR',
         ),
         'static' => ResolutionDetails(value: true, reason: 'STATIC'),
+        'runtime-default' => ResolutionDetails(
+          value: false,
+          variant: 'off',
+          reason: 'DEFAULT',
+        ),
         _ => ResolutionDetails(
           value: invocation.positionalArguments[1] as bool,
           errorCode: ErrorCode.flagNotFound,
@@ -81,13 +123,36 @@ void main() {
     final client = api.getClient()..addHooks([hook]);
 
     expect(client.getBooleanValue('enabled', false), isTrue);
-    verify(() => rum.addFeatureFlagEvaluation('enabled', 'on')).called(1);
+    verify(() => rum.addFeatureFlagEvaluation('enabled', true)).called(1);
   });
+
+  for (final (policy, expected) in [
+    ('FULL', true),
+    ('ANONYMOUS', true),
+    ('PSEUDONYMOUS', true),
+    ('NONE', false),
+  ]) {
+    final action = expected ? 'tracks' : 'suppresses';
+    test('$policy evaluation policy $action RUM', () {
+      final client = api.getClient()..addHooks([hook]);
+      final flagKey = policy == 'FULL'
+          ? 'enabled'
+          : 'enabled-${policy.toLowerCase()}';
+
+      expect(client.getBooleanValue(flagKey, false), isTrue);
+      if (expected) {
+        verify(() => rum.addFeatureFlagEvaluation(flagKey, true)).called(1);
+      } else {
+        verifyZeroInteractions(rum);
+      }
+    });
+  }
 
   for (final (name, flagKey, expected) in [
     ('an error result', 'missing', false),
     ('an error with a variant', 'error-with-variant', false),
     ('an ERROR reason with a variant', 'error-reason', false),
+    ('an incomplete DEFAULT result', 'runtime-default', false),
     ('a result without a variant', 'static', true),
   ]) {
     test('does not tag $name', () {
@@ -113,6 +178,7 @@ void main() {
                   jsonEncode({
                     'data': {
                       'attributes': {
+                        'observeFullEvaluationData': true,
                         'flags': {
                           'enabled': {
                             'allocationKey': 'allocation-a',
@@ -145,7 +211,7 @@ void main() {
 
       expect(client.getBooleanValue('enabled', false), isTrue);
       if (trackEvaluations) {
-        verify(() => rum.addFeatureFlagEvaluation('enabled', 'on')).called(1);
+        verify(() => rum.addFeatureFlagEvaluation('enabled', true)).called(1);
       } else {
         verifyZeroInteractions(rum);
       }
@@ -159,4 +225,51 @@ void main() {
     expect(client.getBooleanValue('enabled', false), isFalse);
     verifyZeroInteractions(rum);
   });
+
+  test(
+    'does not tag an evaluation after an application hook shuts down',
+    () async {
+      final configuration = DatadogFlagsConfiguration(
+        datadogConfig: const DatadogFlagsConfig(
+          clientToken: 'client-token',
+          env: 'test',
+          site: DatadogFlagsSite.us1,
+        ),
+        httpClient: MockClient(
+          (request) async => request.url.path == '/precompute-assignments'
+              ? http.Response(
+                  jsonEncode({
+                    'data': {
+                      'attributes': {
+                        'observeFullEvaluationData': true,
+                        'flags': {
+                          'enabled': {
+                            'allocationKey': 'allocation-a',
+                            'variationKey': 'on',
+                            'variationType': 'boolean',
+                            'variationValue': true,
+                            'reason': 'TARGETING_MATCH',
+                            'doLog': true,
+                          },
+                        },
+                      },
+                    },
+                  }),
+                  200,
+                )
+              : http.Response('{}', 202),
+        ),
+      );
+      final provider = DatadogProvider.fromConfiguration(configuration);
+      await api.setEvaluationContextAndWait(
+        EvaluationContext(targetingKey: 'user-1'),
+      );
+      await api.setProviderForDomainAndWait('datadog', provider);
+      final client = api.getClient('datadog')
+        ..addHooks([hook, _ShutdownAfterHook(provider)]);
+
+      expect(client.getBooleanValue('enabled', false), isTrue);
+      verifyZeroInteractions(rum);
+    },
+  );
 }

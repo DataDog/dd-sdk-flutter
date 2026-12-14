@@ -18,6 +18,11 @@ import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk_experime
     show createIsolatedOpenFeatureAPI;
 import 'package:test/test.dart';
 
+const _hashedA =
+    'sha256_559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd';
+const _hashedB =
+    'sha256_df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c';
+
 void main() {
   late OpenFeatureAPI api;
 
@@ -132,7 +137,7 @@ void main() {
                 for (final event in evaluations)
                   event['targeting_key']: event['evaluation_count'],
               },
-              {'A': 2, 'B': 1},
+              {_hashedA: 2, _hashedB: 1},
             );
           },
           () {
@@ -173,12 +178,11 @@ void main() {
                 ),
               ),
             );
-            await provider.initialize(EvaluationContext(targetingKey: 'A'));
-            provider.resolveBooleanValue(
-              'show-paywall',
-              false,
-              EvaluationContext.empty,
+            await api.setEvaluationContextAndWait(
+              EvaluationContext(targetingKey: 'A'),
             );
+            await api.setProviderAndWait(provider);
+            api.getClient().getBooleanValue('show-paywall', false);
             final shuttingDown = provider.shutdown();
             if (awaitShutdown) await shuttingDown;
             await provider.initialize(EvaluationContext(targetingKey: 'B'));
@@ -190,13 +194,7 @@ void main() {
             verify(() => created[0].close()).called(1);
             verifyNever(() => created[1].close());
             expect(
-              provider
-                  .resolveBooleanValue(
-                    'show-paywall',
-                    false,
-                    EvaluationContext.empty,
-                  )
-                  .value,
+              api.getClient().getBooleanValue('show-paywall', false),
               isTrue,
             );
             await provider.shutdown();
@@ -268,12 +266,11 @@ void main() {
               ),
             ),
           );
-          await provider.initialize(EvaluationContext(targetingKey: 'A'));
-          provider.resolveBooleanValue(
-            'show-paywall',
-            false,
-            EvaluationContext.empty,
+          await api.setEvaluationContextAndWait(
+            EvaluationContext(targetingKey: 'A'),
           );
+          await api.setProviderAndWait(provider);
+          api.getClient().getBooleanValue('show-paywall', false);
           final first = provider.shutdown();
           if (afterUpload) await uploadStarted.future;
           var secondDone = false;
@@ -838,7 +835,7 @@ void main() {
       expect(api.getClient().getBooleanValue('show-paywall', false), isFalse);
       initialUpload.complete(http.Response('offline', 503));
       await _waitUntil(() => delivered.isNotEmpty);
-      expect(delivered.single['targeting_key'], 'A');
+      expect(delivered.single['targeting_key'], _hashedA);
       await api.shutdown();
       expect(attempts, 2);
     },
@@ -915,7 +912,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       initialUpload.complete(http.Response('offline', 503));
       await _waitUntil(() => delivered.isNotEmpty);
-      expect(delivered.single['targeting_key'], 'A');
+      expect(delivered.single['targeting_key'], _hashedA);
       await api.shutdown();
       expect(attempts, 2);
     },
@@ -1710,10 +1707,10 @@ void main() {
         expect(
           counts,
           operation == 'signout'
-              ? {'A': 1, '': 1}
+              ? {_hashedA: 1, '': 1}
               : operation == 'reconcile'
-              ? {'A': 1, 'B': 1}
-              : {'A': 2},
+              ? {_hashedA: 1, _hashedB: 1}
+              : {_hashedA: 2},
         );
         expect(attempts, 2);
       },
@@ -1745,7 +1742,7 @@ void main() {
     await _waitUntil(() => delivered.isNotEmpty);
     await api.shutdown();
     expect(delivered.single['evaluation_count'], 2);
-    expect(delivered.single['targeting_key'], 'A');
+    expect(delivered.single['targeting_key'], _hashedA);
     expect(attempts, 2);
   });
 
@@ -1792,6 +1789,8 @@ void main() {
       'variationType': 'boolean',
       '__dd_allocation_key': 'allocation-a',
       '__dd_do_log': true,
+      '__dd_evaluation_reason': 'TARGETING_MATCH',
+      '__dd_exposure_cache_hit': false,
     });
     expect(api.getClient().providerStatus, ProviderStatus.ready);
 
@@ -1949,6 +1948,8 @@ void main() {
       'variationType': 'boolean',
       '__dd_allocation_key': 'allocation-a',
       '__dd_do_log': true,
+      '__dd_evaluation_reason': 'TARGETING_MATCH',
+      '__dd_exposure_cache_hit': false,
     });
     expect(client.getStringValue('theme', 'light'), 'dark');
     expect(client.getIntegerValue('max-items', 1), 3);

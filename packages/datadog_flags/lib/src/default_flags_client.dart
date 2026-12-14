@@ -10,6 +10,7 @@ import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
 import 'evaluation_details.dart';
 import 'exposure_logger.dart';
+import 'flag_telemetry_processor.dart';
 import 'flags_client.dart';
 import 'flags_error.dart';
 import 'flags_repository.dart';
@@ -28,17 +29,15 @@ class DefaultDatadogFlagsClient
   final FlagsRepository _repository;
   final ExposureLogger _exposureLogger;
   final EvaluationAggregator _evaluationAggregator;
+  late final FlagTelemetryProcessor telemetryProcessor = FlagTelemetryProcessor(
+    _evaluationAggregator,
+    _exposureLogger,
+  );
 
   /// Whether [shutdown] also shuts down the exposure logger and aggregator.
   ///
   /// When false, the caller owns them and must shut them down.
   final bool _ownsTelemetry;
-
-  /// Whether this client records evaluations in [_evaluationAggregator].
-  ///
-  /// When false, the aggregator never sees this client's evaluations, even
-  /// when evaluation tracking is on for the SDK.
-  final bool _trackEvaluations;
 
   DefaultDatadogFlagsClient({
     required this.name,
@@ -46,12 +45,10 @@ class DefaultDatadogFlagsClient
     required ExposureLogger exposureLogger,
     required EvaluationAggregator evaluationAggregator,
     bool ownsTelemetry = true,
-    bool trackEvaluations = true,
   }) : _repository = repository,
        _exposureLogger = exposureLogger,
        _evaluationAggregator = evaluationAggregator,
-       _ownsTelemetry = ownsTelemetry,
-       _trackEvaluations = trackEvaluations;
+       _ownsTelemetry = ownsTelemetry;
 
   void cancelPendingLoad() => _repository.cancelPendingLoad();
 
@@ -157,49 +154,70 @@ class DefaultDatadogFlagsClient
     bool Function(Object?)? valueGuard,
     Object? Function(Object?)? objectValueTransform,
   }) {
-    final resolution = resolveDeferringExposure(
+    FlagsEvaluationContext? evaluationContext;
+    final details = resolveDeferringTelemetry(
       key: key,
       defaultValue: defaultValue,
       requestedType: requestedType,
       valueGuard: valueGuard,
+      onEvaluationContext: (context) => evaluationContext = context,
       objectValueTransform: objectValueTransform,
     );
-    resolution.exposure?.record();
-    return resolution.details;
+    if (!isShutdown) {
+      telemetryProcessor.process(
+        normalizeNativeEvaluationDetails(details),
+        evaluationContext,
+      );
+    }
+    return details;
   }
 
-  /// Evaluates a flag without recording its exposure.
-  ///
-  /// The returned exposure is non-null for a successful evaluation of an
-  /// allocation that logs exposures. The caller records it once the whole
-  /// evaluation has succeeded.
-  ({FlagDetails<T> details, PendingExposure? exposure})
-  resolveDeferringExposure<T>({
+  /// Evaluates a flag and captures its non-mutating exposure-cache verdict.
+  FlagDetails<T> resolveDeferringTelemetry<T>({
     required String key,
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    void Function(FlagsEvaluationContext?)? onEvaluationContext,
     Object? Function(Object?)? objectValueTransform,
   }) {
-    PendingExposure? exposure;
-    final details = _resolve(
+    final evaluationContext = _repository.context;
+    onEvaluationContext?.call(evaluationContext);
+    FlagAssignment? exposureAssignment;
+    FlagsEvaluationContext? exposureContext;
+    var details = _resolve(
       key: key,
       defaultValue: defaultValue,
       requestedType: requestedType,
+      evaluationContext: evaluationContext,
       valueGuard: valueGuard,
       objectValueTransform: objectValueTransform,
       onSuccess: (assignment, context) {
         if (assignment.doLog) {
-          exposure = PendingExposure._(
-            _exposureLogger,
-            key,
-            assignment,
-            context,
-          );
+          exposureAssignment = assignment;
+          exposureContext = context;
         }
       },
     );
-    return (details: details, exposure: exposure);
+    final context = exposureContext;
+    if (exposureAssignment != null && context != null) {
+      final verdict = _exposureLogger.cacheVerdict(
+        details: normalizeNativeEvaluationDetails(details),
+        evaluationContext: context,
+      );
+      details = FlagDetails(
+        key: details.key,
+        value: details.value,
+        variant: details.variant,
+        reason: details.reason,
+        error: details.error,
+        flagMetadata: {
+          ...details.flagMetadata,
+          datadogExposureCacheHitMetadata: ?verdict,
+        },
+      );
+    }
+    return details;
   }
 
   FlagDetails<T> _resolve<T>({
@@ -207,6 +225,7 @@ class DefaultDatadogFlagsClient
     required T defaultValue,
     required FlagVariationType requestedType,
     bool Function(Object?)? valueGuard,
+    required FlagsEvaluationContext? evaluationContext,
     Object? Function(Object?)? objectValueTransform,
     required void Function(FlagAssignment, FlagsEvaluationContext) onSuccess,
   }) {
@@ -218,14 +237,8 @@ class DefaultDatadogFlagsClient
         flagMetadata: _evaluationMetadata(observeFullEvaluationData: false),
       );
     }
-    final context = _repository.context;
+    final context = evaluationContext;
     if (context == null) {
-      _recordEvaluation(
-        flagKey: key,
-        assignment: null,
-        evaluationContext: null,
-        error: FlagEvaluationError.providerNotReady.code,
-      );
       return FlagDetails(
         key: key,
         value: defaultValue,
@@ -242,12 +255,6 @@ class DefaultDatadogFlagsClient
       observeFullEvaluationData: _repository.observeFullEvaluationData,
     );
     if (assignment == null) {
-      _recordEvaluation(
-        flagKey: key,
-        assignment: null,
-        evaluationContext: context,
-        error: FlagEvaluationError.flagNotFound.code,
-      );
       return FlagDetails(
         key: key,
         value: defaultValue,
@@ -283,12 +290,6 @@ class DefaultDatadogFlagsClient
 
     if (identical(resolvedValue, _typeMismatch) ||
         (valueGuard != null && !valueGuard(resolvedValue))) {
-      _recordEvaluation(
-        flagKey: key,
-        assignment: assignment,
-        evaluationContext: context,
-        error: FlagEvaluationError.typeMismatch.code,
-      );
       return FlagDetails(
         key: key,
         value: defaultValue,
@@ -298,13 +299,6 @@ class DefaultDatadogFlagsClient
     }
 
     onSuccess(assignment, context);
-    _recordEvaluation(
-      flagKey: key,
-      assignment: assignment,
-      evaluationContext: context,
-      error: null,
-    );
-
     return FlagDetails(
       key: key,
       value: resolvedValue as T,
@@ -317,6 +311,7 @@ class DefaultDatadogFlagsClient
         datadogVariationTypeMetadata: assignment.variationType.wireName,
         datadogInternalAllocationKeyMetadata: assignment.allocationKey,
         datadogInternalDoLogMetadata: assignment.doLog,
+        datadogInternalEvaluationReasonMetadata: assignment.reason,
         datadogSerialIdMetadata: ?assignment.serialId,
         ...assignment.features.toFlagMetadata(),
       },
@@ -331,41 +326,4 @@ class DefaultDatadogFlagsClient
     ),
     datadogObserveFullEvaluationDataMetadata: observeFullEvaluationData,
   };
-
-  void _recordEvaluation({
-    required String flagKey,
-    required FlagAssignment? assignment,
-    required FlagsEvaluationContext? evaluationContext,
-    required String? error,
-  }) {
-    if (!_trackEvaluations) return;
-    _evaluationAggregator.recordEvaluation(
-      flagKey: flagKey,
-      assignment: assignment,
-      evaluationContext: evaluationContext,
-      error: error,
-    );
-  }
-}
-
-/// An exposure that is recorded only after its evaluation succeeds.
-final class PendingExposure {
-  final ExposureLogger _logger;
-  final String flagKey;
-  final FlagAssignment assignment;
-  final FlagsEvaluationContext evaluationContext;
-
-  PendingExposure._(
-    this._logger,
-    this.flagKey,
-    this.assignment,
-    this.evaluationContext,
-  );
-
-  /// Records the exposure and returns whether it was already recorded.
-  bool record() => _logger.logExposure(
-    flagKey: flagKey,
-    assignment: assignment,
-    evaluationContext: evaluationContext,
-  );
 }

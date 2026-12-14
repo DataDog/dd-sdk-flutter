@@ -82,18 +82,20 @@ void main() {
                     .map(jsonDecode)
               : (jsonDecode(r.body) as Map)['flagEvaluations'] as List,
         );
-        final success = events.cast<Map<String, dynamic>>().firstWhere(
+        final successes = events.cast<Map<String, dynamic>>().where(
           (e) => e['flag']['key'] == 'flag' && e['error'] == null,
         );
-        expect(success['evaluation_count'], 2);
         expect(
-          success['runtime_default_used'],
-          reason == 'DEFAULT' ? true : null,
+          successes.fold<int>(
+            0,
+            (count, event) => count + event['evaluation_count'] as int,
+          ),
+          2,
         );
-        expect(
-          success['allocation'],
-          reason == 'DEFAULT' ? null : {'key': 'allocation'},
-        );
+        for (final success in successes) {
+          expect(success['runtime_default_used'], isNull);
+          expect(success['allocation'], {'key': 'allocation'});
+        }
       },
     );
   }
@@ -124,6 +126,20 @@ void main() {
       );
       h.response.complete(http.Response('{}', 500));
       await pending;
+      await h.client.shutdown();
+      final evaluation = h.requests
+          .where((request) => request.url.path.contains('flagevaluation'))
+          .expand(
+            (request) => isWebFlagsIntake
+                ? request.body
+                      .split('\n')
+                      .where((line) => line.isNotEmpty)
+                      .map(jsonDecode)
+                : (jsonDecode(request.body) as Map)['flagEvaluations'] as List,
+          )
+          .cast<Map<String, dynamic>>()
+          .singleWhere((event) => event['error'] == null);
+      expect(evaluation['targeting_key'], 'user');
     },
   );
 

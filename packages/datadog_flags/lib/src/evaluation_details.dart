@@ -22,6 +22,7 @@ const datadogObserveFullEvaluationDataMetadata =
     '__dd_observe_full_evaluation_data';
 const datadogExposureCacheHitMetadata = '__dd_exposure_cache_hit';
 const datadogTargetingRuleKeyMetadata = 'targetingRuleKey';
+const datadogInternalEvaluationReasonMetadata = '__dd_evaluation_reason';
 
 enum DatadogFlagValueType { boolean, string, integer, double, object }
 
@@ -105,6 +106,17 @@ final class DatadogFlagEvaluationDetails<T> {
     this.features,
   });
 }
+
+bool shouldTrackRumEvaluation<T>(DatadogFlagEvaluationDetails<T> details) =>
+    details.telemetryPolicy.evaluations != TelemetryDetailLevel.none &&
+    details.errorCode == null &&
+    details.reason != 'ERROR' &&
+    details.isPresentInAssignment &&
+    details.variant != null &&
+    details.variant!.isNotEmpty &&
+    (details.reason != 'DEFAULT' ||
+        (details.allocationKey != null && details.allocationKey!.isNotEmpty)) &&
+    details.value != null;
 
 TelemetryPolicy readTelemetryPolicy(
   Map<String, Object> metadata, {
@@ -204,7 +216,15 @@ DatadogFlagEvaluationDetails<T> _normalize<T>({
     datadogInternalAllocationKeyMetadata,
     datadogAllocationKeyMetadata,
   );
-  final resolvedReason = errorCode == null ? reason ?? 'UNKNOWN' : 'ERROR';
+  // The final OpenFeature result is authoritative. Internal assignment
+  // metadata supplies the original reason only when OpenFeature reports the
+  // cached provenance marker or no reason at all.
+  final sourceReason = reason == null || reason == 'CACHED'
+      ? _readString(metadata, datadogInternalEvaluationReasonMetadata) ?? reason
+      : reason;
+  final resolvedReason = errorCode == null
+      ? sourceReason ?? 'UNKNOWN'
+      : 'ERROR';
   final succeeded = errorCode == null && resolvedReason != 'ERROR';
   return DatadogFlagEvaluationDetails(
     flagKey: flagKey,

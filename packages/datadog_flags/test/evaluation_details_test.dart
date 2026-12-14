@@ -82,6 +82,74 @@ void main() {
     });
   });
 
+  group('RUM admission', () {
+    for (final level in TelemetryDetailLevel.values) {
+      final action = level == TelemetryDetailLevel.none
+          ? 'suppresses'
+          : 'tracks';
+      test('${level.wireName} $action the root', () {
+        final details = DatadogFlagEvaluationDetails<bool>(
+          flagKey: 'flag',
+          value: true,
+          valueType: DatadogFlagValueType.boolean,
+          variant: 'on',
+          reason: 'TARGETING_MATCH',
+          evaluatedAtMs: 123,
+          telemetryPolicy: TelemetryPolicy(evaluations: level),
+          doLog: true,
+          isPresentInAssignment: true,
+        );
+
+        expect(
+          shouldTrackRumEvaluation(details),
+          level != TelemetryDetailLevel.none,
+        );
+      });
+    }
+
+    test('tracks a configured DEFAULT evaluation', () {
+      final details = DatadogFlagEvaluationDetails<bool>(
+        flagKey: 'flag',
+        value: true,
+        valueType: DatadogFlagValueType.boolean,
+        variant: 'on',
+        reason: 'DEFAULT',
+        evaluatedAtMs: 123,
+        telemetryPolicy: const TelemetryPolicy(),
+        allocationKey: 'allocation',
+        doLog: true,
+        isPresentInAssignment: true,
+      );
+
+      expect(shouldTrackRumEvaluation(details), isTrue);
+    });
+
+    for (final (allocationKey, variant) in <(String?, String?)>[
+      (null, 'on'),
+      ('', 'on'),
+      ('allocation', null),
+      ('allocation', ''),
+    ]) {
+      test('does not track an incomplete DEFAULT evaluation '
+          '($allocationKey, $variant)', () {
+        final details = DatadogFlagEvaluationDetails<bool>(
+          flagKey: 'flag',
+          value: false,
+          valueType: DatadogFlagValueType.boolean,
+          variant: variant,
+          reason: 'DEFAULT',
+          evaluatedAtMs: 123,
+          telemetryPolicy: const TelemetryPolicy(),
+          allocationKey: allocationKey,
+          doLog: false,
+          isPresentInAssignment: true,
+        );
+
+        expect(shouldTrackRumEvaluation(details), isFalse);
+      });
+    }
+  });
+
   test('normalizes OpenFeature details into the Datadog root shape', () {
     final largeSerial = int.parse('9007199254740993');
     final details = openfeature.FlagEvaluationDetails<Object>(
@@ -134,6 +202,59 @@ void main() {
 
     expect(normalized.evaluatedAtMs, 456);
     expect(normalized.exposureCacheHit, isNull);
+  });
+
+  test('preserves an effective OpenFeature ERROR over provider metadata', () {
+    final normalized = normalizeOpenFeatureEvaluationDetails(
+      openfeature.FlagEvaluationDetails<bool>(
+        flagKey: 'flag',
+        value: false,
+        reason: 'ERROR',
+        flagMetadata: const {
+          datadogInternalEvaluationReasonMetadata: 'TARGETING_MATCH',
+          datadogInternalAllocationKeyMetadata: 'allocation',
+          datadogInternalDoLogMetadata: true,
+        },
+      ),
+    );
+
+    expect(normalized.reason, 'ERROR');
+    expect(normalized.isPresentInAssignment, isFalse);
+    expect(shouldTrackRumEvaluation(normalized), isFalse);
+  });
+
+  test('preserves an effective runtime DEFAULT over provider metadata', () {
+    final normalized = normalizeOpenFeatureEvaluationDetails(
+      openfeature.FlagEvaluationDetails<bool>(
+        flagKey: 'flag',
+        value: false,
+        reason: 'DEFAULT',
+        flagMetadata: const {
+          datadogInternalEvaluationReasonMetadata: 'TARGETING_MATCH',
+          datadogInternalAllocationKeyMetadata: 'allocation',
+        },
+      ),
+    );
+
+    expect(normalized.reason, 'DEFAULT');
+    expect(normalized.variant, isNull);
+    expect(normalized.isPresentInAssignment, isFalse);
+  });
+
+  test('uses provider reason for cached OpenFeature provenance', () {
+    final normalized = normalizeOpenFeatureEvaluationDetails(
+      openfeature.FlagEvaluationDetails<bool>(
+        flagKey: 'flag',
+        value: true,
+        variant: 'on',
+        reason: 'CACHED',
+        flagMetadata: const {
+          datadogInternalEvaluationReasonMetadata: 'TARGETING_MATCH',
+        },
+      ),
+    );
+
+    expect(normalized.reason, 'TARGETING_MATCH');
   });
 
   test('drops invalid routed feature values at the normalized boundary', () {
