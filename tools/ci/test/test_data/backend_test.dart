@@ -523,18 +523,25 @@ void main() {
       );
     });
 
-    test('keeps a link at a path it would add', () async {
+    test('refuses a path holding a link, keeping the link', () async {
       final seed = p.join(directory.path, 'seed');
       Link(p.join(seed, 'ios', '0', 'link.png')).createSync('old.png');
       await git(['add', '-A'], workingDirectory: seed);
       await git(['commit', '-q', '-m', 'link'], workingDirectory: seed);
       await git(['push', '-q', store, 'snapshots'], workingDirectory: seed);
 
-      final added = await backend.writeFiles(repo, 'snapshots', {
-        'ios/0/link.png': bytes('a'),
-      }, message: 'm');
-
-      expect(added, 0);
+      await expectLater(
+        backend.writeFiles(repo, 'snapshots', {
+          'ios/0/link.png': bytes('a'),
+        }, message: 'm'),
+        throwsA(
+          isA<BackendException>().having(
+            (e) => e.message,
+            'message',
+            contains('link or submodule at ios/0/link.png'),
+          ),
+        ),
+      );
       expect(
         await git(['ls-tree', 'snapshots', 'ios/0/link.png']),
         startsWith('120000 blob'),

@@ -343,6 +343,32 @@ void main() {
       expect(File(p.join(root.path, dest, 'a.png')).readAsStringSync(), 'a');
     });
 
+    test('checks the dest before uploading', () async {
+      render({'a.png': 'new'});
+      File(p.join(root.path, '.gitignore')).writeAsStringSync('');
+      final lockfile = producerOf({'a.png': 'old'});
+
+      await expectLater(
+        updateFrom(lockfile),
+        throwsA(
+          isA<UpdateException>().having(
+            (e) => e.message,
+            'message',
+            contains('must be git-ignored'),
+          ),
+        ),
+      );
+      expect(goldensLockfile().readAsStringSync(), lockfile.encode());
+      verifyNever(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      );
+    });
+
     test('refuses to drop files missing from the rendered folder', () async {
       render({'a.png': 'a'});
       final lockfile = producerOf({'a.png': 'a', 'b.png': 'b'});

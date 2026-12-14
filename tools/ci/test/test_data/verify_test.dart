@@ -150,6 +150,7 @@ void main() {
       '.build',
       '.build/test-data',
       '.build/test-data/blobs/data',
+      '.build/Test-Data',
     ]) {
       test('rejects $overlapping, which overlaps the cache', () async {
         ignore('.build/');

@@ -146,6 +146,10 @@ Future<UpdateResult> updateProducer(
   if (lockfile.kind != DatasetKind.producer) {
     throw UpdateException('$name is a consumer: update it without --from');
   }
+  // Checked before uploading, so the store gets no file that can't be used.
+  if (await destError(root, lockfile) case final error?) {
+    throw UpdateException('$name: $error');
+  }
   if (!from.existsSync()) {
     throw UpdateException('${from.path} doesn\'t exist');
   }

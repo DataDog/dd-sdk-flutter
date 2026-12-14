@@ -41,7 +41,9 @@ abstract interface class TestDataBackend {
   Future<Snapshot> readDirectory(String repo, String ref, String directory);
 
   /// Adds [files], by path, to [branch] of [repo] in one commit, skipping the
-  /// paths that already exist, and returns how many it added.
+  /// paths that already hold a file, and returns how many it added.
+  ///
+  /// Fails if a path holds a link or a submodule.
   Future<int> writeFiles(
     String repo,
     String branch,
@@ -268,6 +270,16 @@ final class GitBackend implements TestDataBackend {
           _git(directory, arguments, stdin: stdin);
 
       final existing = await _fetchTrees(directory, repo, branch);
+      final occupied = [
+        for (final path in files.keys)
+          if (existing.containsKey(path) && existing[path] == null) path,
+      ];
+      if (occupied.isNotEmpty) {
+        throw BackendException(
+          '$branch of $repo holds a link or submodule at '
+          '${occupied.join(', ')}, which a fetch would skip',
+        );
+      }
       final added = [
         for (final MapEntry(key: path, value: bytes) in files.entries)
           if (!existing.containsKey(path)) (path: path, bytes: bytes),
