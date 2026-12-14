@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 
 import 'pr_resolution.dart';
 import 'process_helper.dart';
@@ -15,35 +16,62 @@ import 'process_helper.dart';
 part 'github_cmd_wrapper.g.dart';
 
 @JsonSerializable()
-class GHRelease {
+class GithubRelease {
   final bool isLatest;
   final String name;
   final String tagName;
 
-  GHRelease({
+  GithubRelease({
     required this.isLatest,
     required this.name,
     required this.tagName,
   });
 
-  factory GHRelease.fromJson(Map<String, dynamic> json) =>
-      _$GHReleaseFromJson(json);
-  Map<String, dynamic> toJson() => _$GHReleaseToJson(this);
+  factory GithubRelease.fromJson(Map<String, dynamic> json) =>
+      _$GithubReleaseFromJson(json);
+  Map<String, dynamic> toJson() => _$GithubReleaseToJson(this);
+}
+
+/// `gh pr view --json commits`: a PR's own commits.
+@immutable
+@JsonSerializable(createToJson: false)
+final class GithubPrCommits {
+  final List<GithubPrCommit> commits;
+
+  const GithubPrCommits({required this.commits});
+
+  factory GithubPrCommits.fromJson(Map<String, dynamic> json) =>
+      _$GithubPrCommitsFromJson(json);
+}
+
+@immutable
+@JsonSerializable(createToJson: false)
+final class GithubPrCommit {
+  final String oid;
+
+  const GithubPrCommit({required this.oid});
+
+  factory GithubPrCommit.fromJson(Map<String, dynamic> json) =>
+      _$GithubPrCommitFromJson(json);
 }
 
 /// Wraps the `gh` command line tool for performing operations with Github
 ///
 /// Read-only lookups are cached for the life of the instance -- see
-/// [fetchReleases] and [getCommitSha]. Construct one per run (every call site
-/// already does) and the cache lifetime takes care of itself.
+/// [fetchReleases], [getCommitSha] and [fetchPrCommitShas]. Construct one
+/// per run (every call site already does) and the cache lifetime takes care
+/// of itself.
 class GithubCommandWrapper {
   final String cwd;
 
   /// Keyed by repo slug for [fetchReleases], and by `slug@ref` for
   /// [getCommitSha]. Futures rather than results, so concurrent askers share
   /// one in-flight call instead of racing to start their own.
-  final _releasesByRepo = <String, Future<List<GHRelease>>>{};
+  final _releasesByRepo = <String, Future<List<GithubRelease>>>{};
   final _shaByRef = <String, Future<String>>{};
+
+  /// Keyed by PR number for [fetchPrCommitShas].
+  final _commitShasByPr = <int, Set<String>>{};
 
   GithubCommandWrapper(this.cwd);
 
@@ -69,13 +97,16 @@ class GithubCommandWrapper {
   ///
   /// A failed lookup stays failed for the life of the instance; nothing here
   /// retries, and a run that can't reach GitHub has no path to succeeding.
-  Future<List<GHRelease>> fetchReleases(Logger logger, String repoSlug) =>
+  Future<List<GithubRelease>> fetchReleases(Logger logger, String repoSlug) =>
       _releasesByRepo.putIfAbsent(
         repoSlug,
         () => _fetchReleases(logger, repoSlug),
       );
 
-  Future<List<GHRelease>> _fetchReleases(Logger logger, String repoSlug) async {
+  Future<List<GithubRelease>> _fetchReleases(
+    Logger logger,
+    String repoSlug,
+  ) async {
     final buffer = StringBuffer();
     final exitCode = await runProcess(
       'gh',
@@ -104,11 +135,11 @@ class GithubCommandWrapper {
     }
 
     final json = jsonDecode(buffer.toString()) as List;
-    final releases = json.map((e) => GHRelease.fromJson(e)).toList();
+    final releases = json.map((e) => GithubRelease.fromJson(e)).toList();
     return releases;
   }
 
-  Future<GHRelease> getLatestRelease(Logger logger, String repoSlug) async {
+  Future<GithubRelease> getLatestRelease(Logger logger, String repoSlug) async {
     final releases = await fetchReleases(logger, repoSlug);
     final latest = releases.firstWhereOrNull((e) => e.isLatest);
     if (latest == null) {
@@ -120,7 +151,7 @@ class GithubCommandWrapper {
     return latest;
   }
 
-  Future<GHRelease?> getReleaseByTagName(
+  Future<GithubRelease?> getReleaseByTagName(
     Logger logger,
     String repoSlug,
     String tagName,
@@ -242,10 +273,12 @@ class GithubCommandWrapper {
     );
   }
 
-  /// `gh pr list --search "{sha}"` -- the fallback `pr_resolution.dart` uses
-  /// for a commit that didn't land via a squash merge (no `(#N)` suffix to
-  /// parse locally). Merged PRs only; the newest match if somehow more than
-  /// one comes back.
+  /// The merged PR commit [sha] landed through, for commits with no `(#N)`
+  /// squash-merge suffix (see `pr_resolution.dart`).
+  ///
+  /// `gh pr list --search {sha}` matches every PR that shares the commit's
+  /// merge commit, so [selectPrForSha] narrows the results by each PR's own
+  /// commits.
   Future<ResolvedPr?> searchMergedPrBySha(Logger logger, String sha) async {
     final buffer = StringBuffer();
     final exitCode = await runProcess(
@@ -258,9 +291,7 @@ class GithubCommandWrapper {
         '--state',
         'merged',
         '--json',
-        'number,title',
-        '--limit',
-        '1',
+        'number,title,baseRefName',
       ],
       workingDirectory: cwd,
       stdout: (line) => buffer.write(line),
@@ -272,12 +303,36 @@ class GithubCommandWrapper {
     }
 
     final json = jsonDecode(buffer.toString()) as List;
-    if (json.isEmpty) return null;
-    final entry = json.first as Map<String, dynamic>;
-    return ResolvedPr(
-      number: entry['number'] as int,
-      title: entry['title'] as String,
+    return selectPrForSha(
+      logger,
+      sha,
+      json.map((e) => PrSearchResult.fromJson(e)),
+      commitsOf: (number) => fetchPrCommitShas(logger, number),
     );
+  }
+
+  /// Full SHAs of PR [number]'s own commits, fetched once per instance.
+  ///
+  /// `gh` returns at most 100 commits per PR.
+  Future<Set<String>> fetchPrCommitShas(Logger logger, int number) async {
+    if (_commitShasByPr[number] case final cached?) return cached;
+
+    final buffer = StringBuffer();
+    final exitCode = await runProcess(
+      'gh',
+      ['pr', 'view', '$number', '--json', 'commits'],
+      workingDirectory: cwd,
+      stdout: (line) => buffer.write(line),
+      stderr: (line) => logger.shout(line),
+    );
+
+    if (exitCode != 0) {
+      throw Exception('gh returned exit code $exitCode.');
+    }
+
+    final json = jsonDecode(buffer.toString()) as Map<String, dynamic>;
+    final shas = GithubPrCommits.fromJson(json).commits.map((c) => c.oid);
+    return _commitShasByPr[number] = shas.toSet();
   }
 
   /// `gh pr create` for a release-prep branch -- returns the created PR's
