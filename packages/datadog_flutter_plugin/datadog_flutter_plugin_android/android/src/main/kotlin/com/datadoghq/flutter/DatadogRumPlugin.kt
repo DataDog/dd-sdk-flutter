@@ -640,6 +640,9 @@ fun parseRumHttpMethod(value: String): RumResourceMethod {
         "RumHttpMethod.put" -> RumResourceMethod.PUT
         "RumHttpMethod.delete" -> RumResourceMethod.DELETE
         "RumHttpMethod.patch" -> RumResourceMethod.PATCH
+        "RumHttpMethod.trace" -> RumResourceMethod.TRACE
+        "RumHttpMethod.options" -> RumResourceMethod.OPTIONS
+        "RumHttpMethod.connect" -> RumResourceMethod.CONNECT
         else -> RumResourceMethod.GET
     }
 }

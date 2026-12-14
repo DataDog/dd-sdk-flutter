@@ -32,7 +32,6 @@ class RumWebPluginImpl extends RumWebPlugin {
   String get name => 'DatadogFlutterWeb';
 
   JSFunction? _addEvent;
-  int? _navigationStart;
 
   @override
   void onRumStart(OnRumStartOptions options) {
@@ -47,14 +46,9 @@ class RumWebPluginImpl extends RumWebPlugin {
     _addEvent?.callAsFunction(null, time, event, context, null);
   }
 
-  JSNumber getEventRelativeTime(DateTime time) {
-    _navigationStart ??= window.performance.timing.navigationStart;
-    if (_navigationStart == null) {
-      return time.millisecondsSinceEpoch.toJS;
-    }
-
-    return (time.millisecondsSinceEpoch - _navigationStart!).toJS;
-  }
+  /// The current time on the browser's relative clock, which the Browser SDK
+  /// uses to look up the view an event belongs to.
+  JSNumber getEventRelativeTime() => window.performance.now().toJS;
 }
 
 @anonymous

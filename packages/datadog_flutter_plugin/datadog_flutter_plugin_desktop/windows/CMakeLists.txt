@@ -11,32 +11,9 @@ set(DD_HTTP_USE_SYSTEM_LIBCURL OFF CACHE BOOL "" FORCE)
 include(FetchContent)
 FetchContent_Declare(dd-sdk-cpp
   GIT_REPOSITORY https://github.com/DataDog/dd-sdk-cpp.git
-  GIT_TAG        fd3cbd2891ac5be213c7d58174d61811193211b1 # 0.10.0
+  GIT_TAG        907586aec25b006d0eae7425ea67ba7739c5bf22 # 0.11.0
   GIT_CONFIG     core.longpaths=true)
 FetchContent_MakeAvailable(dd-sdk-cpp)
-
-FetchContent_GetProperties(dd-sdk-cpp SOURCE_DIR _DD_SRC_DIR)
-
-# Flutter builds with UNICODE defined, so <windows.h> renames
-# WindowsFilesystem::CreateDirectory to CreateDirectoryW, and the unqualified
-# Win32 call inside it resolves to the member. Qualify the call. Fails if the
-# file or call is not found, so the patch can't silently stop applying.
-set(_FS_WIN "${_DD_SRC_DIR}/src/core/datadog/impl/core/storage/filesystem_windows.cpp")
-set(_FS_CALL "const BOOL result = CreateDirectoryW(path.Get(), nullptr);")
-set(_FS_PATCHED_CALL "const BOOL result = ::CreateDirectoryW(path.Get(), nullptr);")
-if(NOT EXISTS "${_FS_WIN}")
-  message(FATAL_ERROR "dd-sdk-cpp patch target not found: ${_FS_WIN}")
-endif()
-file(READ "${_FS_WIN}" _FS_CONTENT)
-string(FIND "${_FS_CONTENT}" "${_FS_PATCHED_CALL}" _FS_PATCHED_POS)
-if(_FS_PATCHED_POS EQUAL -1)
-  string(FIND "${_FS_CONTENT}" "${_FS_CALL}" _FS_CALL_POS)
-  if(_FS_CALL_POS EQUAL -1)
-    message(FATAL_ERROR "dd-sdk-cpp patch no longer applies to ${_FS_WIN}")
-  endif()
-  string(REPLACE "${_FS_CALL}" "${_FS_PATCHED_CALL}" _FS_CONTENT "${_FS_CONTENT}")
-  file(WRITE "${_FS_WIN}" "${_FS_CONTENT}")
-endif()
 
 set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
 
