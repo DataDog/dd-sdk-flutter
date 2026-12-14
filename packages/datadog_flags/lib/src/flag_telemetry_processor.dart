@@ -7,6 +7,7 @@ import 'evaluation_aggregator.dart';
 import 'evaluation_context.dart';
 import 'evaluation_details.dart';
 import 'exposure_logger.dart';
+import 'extended_evaluation_details.dart';
 import 'flags_log.dart';
 
 final class ExposureDecision {
@@ -30,20 +31,48 @@ final class FlagTelemetryProcessor {
     FlagsLogger logger = const FlagsLogger(),
   }) : _logger = logger;
 
+  ExposureDecision processRoot(
+    DatadogFlagEvaluationDetails<Object?> details,
+    FlagsEvaluationContext? context,
+  ) => process(
+    ExtendedEvaluationDetails(root: details, parentEvaluations: const []),
+    context,
+  );
+
   ExposureDecision process(
+    ExtendedEvaluationDetails<Object?> details,
+    FlagsEvaluationContext? context,
+  ) {
+    final evaluations = [...details.parentEvaluations, details.root];
+    for (final evaluation in evaluations) {
+      try {
+        _evaluationAggregator.recordDetails(
+          details: evaluation,
+          evaluationContext: context,
+        );
+      } catch (error) {
+        _warn('Flag evaluation telemetry failed.', error);
+      }
+    }
+
+    final rootSucceeded =
+        details.root.errorCode == null && details.root.reason != 'ERROR';
+    if (!rootSucceeded) {
+      return ExposureDecision.none;
+    }
+    for (final parent in details.parentEvaluations) {
+      _processExposure(parent, context);
+    }
+    return _processExposure(details.root, context);
+  }
+
+  ExposureDecision _processExposure(
     DatadogFlagEvaluationDetails<Object?> details,
     FlagsEvaluationContext? context,
   ) {
-    try {
-      _evaluationAggregator.recordDetails(
-        details: details,
-        evaluationContext: context,
-      );
-    } catch (error) {
-      _warn('Flag evaluation telemetry failed.', error);
-    }
-
-    if (context == null ||
+    if (details.errorCode != null ||
+        details.reason == 'ERROR' ||
+        context == null ||
         details.telemetryPolicy.exposures != TelemetryDetailLevel.full ||
         !details.doLog ||
         !details.isPresentInAssignment ||

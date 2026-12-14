@@ -44,6 +44,22 @@ final class _ShutdownAfterHook extends HookAdapter {
   ) => unawaited(provider.shutdown());
 }
 
+ResolutionDetails<bool> _resolutionWithParent(String policy) =>
+    ResolutionDetails(
+      value: true,
+      variant: 'on',
+      reason: 'TARGETING_MATCH',
+      flagMetadata: {
+        '__dd_telemetry_policy.evaluations': policy,
+        '__dd_extended_evaluation_details':
+            '{"v":1,"p":[{"k":"no-variant","v":"ignored",'
+            '"t":"string","r":"TARGETING_MATCH","l":true,"p":true},'
+            '{"k":"parent","v":"parent-value",'
+            '"t":"string","vr":"parent-on","r":"TARGETING_MATCH",'
+            '"l":true,"p":true}]}',
+      },
+    );
+
 void main() {
   setUpAll(() => registerFallbackValue(EvaluationContext.empty));
 
@@ -89,6 +105,13 @@ void main() {
           reason: 'TARGETING_MATCH',
           flagMetadata: const {'__dd_telemetry_policy.evaluations': 'NONE'},
         ),
+        'enabled-with-parent' => _resolutionWithParent('FULL'),
+        'enabled-with-parent-full' => _resolutionWithParent('FULL'),
+        'enabled-with-parent-anonymous' => _resolutionWithParent('ANONYMOUS'),
+        'enabled-with-parent-pseudonymous' => _resolutionWithParent(
+          'PSEUDONYMOUS',
+        ),
+        'enabled-with-parent-none' => _resolutionWithParent('NONE'),
         'error-with-variant' => ResolutionDetails(
           value: false,
           variant: 'on',
@@ -147,6 +170,51 @@ void main() {
       }
     });
   }
+
+  test('tags parent evaluations before the root', () {
+    final client = api.getClient()..addHooks([hook]);
+
+    expect(client.getBooleanValue('enabled-with-parent', false), isTrue);
+    verifyInOrder([
+      () => rum.addFeatureFlagEvaluation('parent', 'parent-value'),
+      () => rum.addFeatureFlagEvaluation('enabled-with-parent', true),
+    ]);
+  });
+
+  for (final (policy, expected) in [
+    ('FULL', true),
+    ('ANONYMOUS', true),
+    ('PSEUDONYMOUS', true),
+    ('NONE', false),
+  ]) {
+    final action = expected ? 'tracks' : 'suppresses';
+    test('parent inherits $policy policy and $action RUM', () {
+      final client = api.getClient()..addHooks([hook]);
+      final flagKey = 'enabled-with-parent-${policy.toLowerCase()}';
+
+      expect(client.getBooleanValue(flagKey, false), isTrue);
+      if (expected) {
+        verifyInOrder([
+          () => rum.addFeatureFlagEvaluation('parent', 'parent-value'),
+          () => rum.addFeatureFlagEvaluation(flagKey, true),
+        ]);
+      } else {
+        verifyZeroInteractions(rum);
+      }
+    });
+  }
+
+  test('a failing parent RUM record does not suppress the root', () {
+    when(
+      () => rum.addFeatureFlagEvaluation('parent', 'parent-value'),
+    ).thenThrow(StateError('RUM failed'));
+    final client = api.getClient()..addHooks([hook]);
+
+    expect(client.getBooleanValue('enabled-with-parent', false), isTrue);
+    verify(
+      () => rum.addFeatureFlagEvaluation('enabled-with-parent', true),
+    ).called(1);
+  });
 
   for (final (name, flagKey, expected) in [
     ('an error result', 'missing', false),

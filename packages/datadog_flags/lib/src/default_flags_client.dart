@@ -164,7 +164,7 @@ class DefaultDatadogFlagsClient
       objectValueTransform: objectValueTransform,
     );
     if (!isShutdown) {
-      telemetryProcessor.process(
+      telemetryProcessor.processRoot(
         normalizeNativeEvaluationDetails(details),
         evaluationContext,
       );

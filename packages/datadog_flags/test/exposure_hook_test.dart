@@ -10,9 +10,11 @@ import 'package:datadog_flags/datadog_flags.dart';
 import 'package:datadog_flags/src/assignment.dart';
 import 'package:datadog_flags/src/datadog_openfeature_provider.dart'
     show DatadogProviderTesting;
+import 'package:datadog_flags/src/evaluation_details.dart';
 import 'package:datadog_flags/src/exposure_hook.dart'
     show exposureHookWithLogger;
 import 'package:datadog_flags/src/exposure_logger.dart';
+import 'package:datadog_flags/src/extended_evaluation_details.dart';
 import 'package:datadog_flags/src/flag_assignments_fetcher.dart';
 import 'package:datadog_flags/src/flags_log.dart';
 import 'package:datadog_flags/src/flags_runtime.dart';
@@ -30,6 +32,90 @@ class _MockLogger extends Mock implements FlagsLogger {}
 class _MockHook extends Mock implements Hook {}
 
 class _MockProvider extends Mock implements FeatureProvider, ProviderHooks {}
+
+final class _EnvelopeProvider
+    implements
+        FeatureProvider,
+        ProviderHooks,
+        ProviderEventSource,
+        InitializableProvider,
+        ShutdownProvider,
+        ContextReconciliationProvider {
+  final DatadogProvider inner;
+  final String envelope;
+
+  _EnvelopeProvider(this.inner, this.envelope);
+
+  @override
+  ProviderMetadata get metadata => inner.metadata;
+
+  @override
+  List<Hook> get hooks => inner.hooks;
+
+  @override
+  Stream<ProviderEvent> get events => inner.events;
+
+  @override
+  Future<void> initialize(EvaluationContext context, {String? domain}) =>
+      inner.initialize(context, domain: domain);
+
+  @override
+  Future<void> onContextChanged(
+    EvaluationContext previousContext,
+    EvaluationContext newContext,
+  ) => inner.onContextChanged(previousContext, newContext);
+
+  @override
+  Future<void> shutdown() => inner.shutdown();
+
+  ResolutionDetails<T> _attach<T extends Object>(ResolutionDetails<T> value) =>
+      ResolutionDetails(
+        value: value.value,
+        errorCode: value.errorCode,
+        errorMessage: value.errorMessage,
+        reason: value.reason,
+        variant: value.variant,
+        flagMetadata: {
+          ...value.flagMetadata,
+          datadogExtendedEvaluationDetailsMetadata: envelope,
+        },
+      );
+
+  @override
+  ResolutionDetails<bool> resolveBooleanValue(
+    String flagKey,
+    bool defaultValue,
+    EvaluationContext context,
+  ) => _attach(inner.resolveBooleanValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<String> resolveStringValue(
+    String flagKey,
+    String defaultValue,
+    EvaluationContext context,
+  ) => _attach(inner.resolveStringValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<int> resolveIntegerValue(
+    String flagKey,
+    int defaultValue,
+    EvaluationContext context,
+  ) => _attach(inner.resolveIntegerValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<double> resolveDoubleValue(
+    String flagKey,
+    double defaultValue,
+    EvaluationContext context,
+  ) => _attach(inner.resolveDoubleValue(flagKey, defaultValue, context));
+
+  @override
+  ResolutionDetails<Map<String, Object?>> resolveStructureValue(
+    String flagKey,
+    Map<String, Object?> defaultValue,
+    EvaluationContext context,
+  ) => _attach(inner.resolveStructureValue(flagKey, defaultValue, context));
+}
 
 void main() {
   late OpenFeatureAPI api;
@@ -117,6 +203,7 @@ void main() {
     DateTime Function() dateProvider = DateTime.now,
     ExposureHook? hook,
     EvaluationContext? context,
+    String? envelope,
   }) async {
     final provider = DatadogProvider.fromConfiguration(
       DatadogFlagsConfiguration(
@@ -134,7 +221,9 @@ void main() {
             attributes: {'plan': 'pro'},
           ),
     );
-    await api.setProviderAndWait(provider);
+    await api.setProviderAndWait(
+      envelope == null ? provider : _EnvelopeProvider(provider, envelope),
+    );
     api.addHooks([hook ?? ExposureHook(evaluations.add)]);
     return (api.getClient(), provider);
   }
@@ -287,6 +376,48 @@ void main() {
     expect(evaluation.isCacheHit, isFalse);
     expect(evaluation.shouldSend, isTrue);
   });
+
+  test(
+    'provider hooks process envelope parents before the root internally',
+    () async {
+      final envelope = encodeExtendedEvaluationDetailsWire(
+        const ExtendedEvaluationDetailsWire(
+          parentEvaluations: [
+            ParentEvaluationDetailsWire(
+              flagKey: 'parent',
+              value: true,
+              valueType: DatadogFlagValueType.boolean,
+              variant: 'parent-on',
+              reason: 'TARGETING_MATCH',
+              allocationKey: 'parent-allocation',
+              serialId: 2,
+              doLog: true,
+              isPresentInAssignment: true,
+              exposureCacheHit: false,
+            ),
+          ],
+        ),
+      )!;
+      final (client, _) = await start(envelope: envelope);
+
+      client.getBooleanValue('plain', false);
+      await api.shutdown();
+
+      expect(
+        [
+          for (final event in evaluationEvents())
+            (event['flag']! as Map)['key'],
+        ],
+        ['parent', 'plain'],
+      );
+      expect(
+        [for (final event in exposureEvents()) (event['flag']! as Map)['key']],
+        ['parent', 'plain'],
+      );
+      expect(evaluations, hasLength(1));
+      expect(evaluations.single.flagKey, 'plain');
+    },
+  );
 
   for (final key in [null, '']) {
     test('reports the targeting key ${key == null ? 'null' : '""'} '
