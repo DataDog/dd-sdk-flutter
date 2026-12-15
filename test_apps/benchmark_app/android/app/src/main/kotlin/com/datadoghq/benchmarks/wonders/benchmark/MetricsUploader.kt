@@ -84,7 +84,7 @@ internal class MetricsUploader(
             "eu1" -> "api.datadoghq.eu"
             "ap1" -> "api.ap1.datadoghq.com"
             "ap2" -> "api.ap2.datadoghq.com"
-            "us1_fed" -> "api.ddog-gov.com"
+            "us1Fed" -> "api.ddog-gov.com"
             else -> "api.datadoghq.com"
         }
     }

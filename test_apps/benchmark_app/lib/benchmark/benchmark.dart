@@ -64,7 +64,7 @@ class Benchmark {
     try {
       await BenchmarkRunnerChannel.startVitals(
         apiKey: BenchmarkCredentials.apiKey,
-        site: BenchmarkCredentials.siteName,
+        site: BenchmarkCredentials.site.name,
         intervalSeconds: _reportInterval.inSeconds,
         tags: [
           'scenario:${launch.scenario.name}',

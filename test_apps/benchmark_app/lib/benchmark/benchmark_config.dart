@@ -3,6 +3,7 @@
 // Copyright 2026-Present Datadog, Inc.
 
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:benchmark_app/benchmark/runner_channel.dart';
 
@@ -30,8 +31,7 @@ enum BenchmarkScenario {
   /// paragraph is rasterized and uploaded as an image.
   sessionReplayHighFidelity,
 
-  /// Like [sessionReplayUnmasked], recorded with the composition tree pipeline
-  /// (iOS: `sessionReplayCompositionTree`).
+  /// Like [sessionReplayUnmasked], recorded with the composition tree pipeline.
   sessionReplayCompositionTree;
 
   static BenchmarkScenario? tryParse(String? value) => BenchmarkScenario.values.asNameMap()[value];
@@ -48,18 +48,22 @@ class BenchmarkCredentials {
   /// API key used to submit the vitals metrics (not the RUM client token).
   static const apiKey = String.fromEnvironment('DD_API_KEY');
   static const env = String.fromEnvironment('DD_ENV', defaultValue: 'benchmarks');
-  static const siteName = String.fromEnvironment('DD_SITE', defaultValue: 'us1');
+  static const _siteName = String.fromEnvironment('DD_SITE', defaultValue: 'us1');
 
   /// Identifies the build in metric tags, usually the commit SHA.
   static const buildId = String.fromEnvironment('BENCHMARK_BUILD_ID', defaultValue: 'local');
 
-  static DatadogSite get site => DatadogSite.values.asNameMap()[siteName] ?? DatadogSite.us1;
+  /// The site for both the SDK and the vitals upload. `DD_SITE` takes a
+  /// [DatadogSite] name; `us1_fed` is accepted for GovCloud too.
+  static DatadogSite get site =>
+      _siteName == 'us1_fed' ? DatadogSite.us1Fed : DatadogSite.values.asNameMap()[_siteName] ?? DatadogSite.us1;
 
   static bool get hasSdkCredentials => clientToken.isNotEmpty && applicationId.isNotEmpty;
 }
 
 /// The scenario and run selected for this launch.
-class BenchmarkLaunch {
+@immutable
+final class BenchmarkLaunch {
   const BenchmarkLaunch({required this.scenario, required this.run});
 
   final BenchmarkScenario scenario;

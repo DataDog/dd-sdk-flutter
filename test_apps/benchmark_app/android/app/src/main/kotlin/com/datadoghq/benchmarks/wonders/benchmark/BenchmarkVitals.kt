@@ -42,6 +42,12 @@ internal class BenchmarkVitals(
         Thread(runnable, "benchmark-vitals")
     }
 
+    // Uploads block on the network, so they run on their own thread and never
+    // delay the samplers.
+    private val uploadExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "benchmark-upload")
+    }
+
     private val clockTicksPerSecond = Os.sysconf(OsConstants._SC_CLK_TCK).toDouble().takeIf { it > 0 } ?: DEFAULT_CLK_TCK
     private val mainTid = Process.myPid()
 
@@ -181,7 +187,7 @@ internal class BenchmarkVitals(
                 maxRss = 0.0
             }
 
-            uploader.submit(series)
+            uploadExecutor.execute { uploader.submit(series) }
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
             // A failing flush must not stop the scheduled executor.
             Log.e(TAG, "Vitals flush failed", e)

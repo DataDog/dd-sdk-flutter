@@ -76,7 +76,7 @@ final class MetricsUploader {
         case "eu1": return "api.datadoghq.eu"
         case "ap1": return "api.ap1.datadoghq.com"
         case "ap2": return "api.ap2.datadoghq.com"
-        case "us1_fed": return "api.ddog-gov.com"
+        case "us1Fed": return "api.ddog-gov.com"
         default: return "api.datadoghq.com"
         }
     }

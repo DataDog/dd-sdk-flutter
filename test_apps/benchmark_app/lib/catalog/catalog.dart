@@ -40,7 +40,8 @@ class CatalogApp extends StatelessWidget {
   }
 }
 
-class CatalogItem {
+@immutable
+final class CatalogItem {
   const CatalogItem(this.title, this.builder);
 
   final String title;
@@ -50,7 +51,8 @@ class CatalogItem {
   String get id => title.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '_');
 }
 
-class CatalogSection {
+@immutable
+final class CatalogSection {
   const CatalogSection(this.title, this.icon, this.items);
 
   final String title;
