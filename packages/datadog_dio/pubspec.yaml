@@ -1,6 +1,6 @@
 name: datadog_dio
 description: "Support tracking and distributed tracing of Dio network requests in Datadog."
-version: 2.4.0
+version: 2.4.0-preview.1
 homepage: https://datadoghq.com
 repository: https://github.com/DataDog/dd-sdk-flutter
 
