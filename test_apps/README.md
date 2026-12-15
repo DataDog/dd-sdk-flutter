@@ -4,4 +4,5 @@ These applications are used to test various aspects of the Datadog Flutter SDK, 
 
 ## Contents
 
+* benchmark_app - Measures the SDK's CPU, memory and frame cost (Session Replay first) in Synthetics, on top of the Wonderous app.
 * stress_test - Stress various aspects of the SDK to observe timing and throughput.
