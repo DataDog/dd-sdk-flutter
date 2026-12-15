@@ -86,6 +86,11 @@
   Write them to a path that is already ignored, such as `tools/ci/.tmp`, or add a
   `.gitignore` entry. A clean working tree must stay clean after running them.
 - Do not add `dependency_overrides` unless the build fails without them.
+- When you change a dependency constraint in a package's `pubspec.yaml`, such as raising
+  its minimum `datadog_flutter_plugin` version, make the same change in the constraint
+  in its `example/pubspec.yaml`. `pub get` also resolves `example/`, so a constraint
+  there that excludes the new minimum (for example `^4.0.0` when the package requires a
+  `4.0.0-preview.x`) fails dependency resolution and blocks publishing.
 - Lower-bound-only constraints can be used for dev dependencies (for example `lints: '>=5.0.0'`)
   that perform analysis and linting checks, as nightlies perform minimum version checks. Do
   not use lower-bound-only constraints for testing dependencies or code generation dependencies.

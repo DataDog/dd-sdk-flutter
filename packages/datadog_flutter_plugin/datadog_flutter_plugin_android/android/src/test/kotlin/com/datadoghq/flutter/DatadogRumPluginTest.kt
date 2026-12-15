@@ -97,6 +97,9 @@ class DatadogRumPluginTest {
         val put = parseRumHttpMethod("RumHttpMethod.put")
         val delete = parseRumHttpMethod("RumHttpMethod.delete")
         val patch = parseRumHttpMethod("RumHttpMethod.patch")
+        val trace = parseRumHttpMethod("RumHttpMethod.trace")
+        val options = parseRumHttpMethod("RumHttpMethod.options")
+        val connect = parseRumHttpMethod("RumHttpMethod.connect")
         val unknown = parseRumHttpMethod("unknown")
 
         assertThat(get).isEqualTo(RumResourceMethod.GET)
@@ -105,6 +108,9 @@ class DatadogRumPluginTest {
         assertThat(put).isEqualTo(RumResourceMethod.PUT)
         assertThat(delete).isEqualTo(RumResourceMethod.DELETE)
         assertThat(patch).isEqualTo(RumResourceMethod.PATCH)
+        assertThat(trace).isEqualTo(RumResourceMethod.TRACE)
+        assertThat(options).isEqualTo(RumResourceMethod.OPTIONS)
+        assertThat(connect).isEqualTo(RumResourceMethod.CONNECT)
         assertThat(unknown).isEqualTo(RumResourceMethod.GET)
     }
 

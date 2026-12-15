@@ -14,6 +14,7 @@ AnthropicMessageResponse _$AnthropicMessageResponseFromJson(
       .map((e) => AnthropicContentBlock.fromJson(e as Map<String, dynamic>))
       .toList(),
   usage: AnthropicUsage.fromJson(json['usage'] as Map<String, dynamic>),
+  stopReason: json['stop_reason'] as String?,
 );
 
 AnthropicContentBlock _$AnthropicContentBlockFromJson(
@@ -34,9 +35,13 @@ Map<String, dynamic> _$AnthropicMessageRequestToJson(
 ) => <String, dynamic>{
   'model': instance.model,
   'max_tokens': instance.maxTokens,
+  'thinking': instance.thinking,
   'output_config': instance.outputConfig,
   'messages': instance.messages,
 };
+
+Map<String, dynamic> _$AnthropicThinkingToJson(AnthropicThinking instance) =>
+    <String, dynamic>{'type': instance.type};
 
 Map<String, dynamic> _$AnthropicOutputConfigToJson(
   AnthropicOutputConfig instance,

@@ -475,6 +475,12 @@ class DdRumDesktopPlatform extends DdRumPlatform {
         return dd_rum_resource_method_t.DD_RUM_RESOURCE_METHOD_DELETE;
       case RumHttpMethod.patch:
         return dd_rum_resource_method_t.DD_RUM_RESOURCE_METHOD_PATCH;
+      case RumHttpMethod.trace:
+        return dd_rum_resource_method_t.DD_RUM_RESOURCE_METHOD_TRACE;
+      case RumHttpMethod.options:
+        return dd_rum_resource_method_t.DD_RUM_RESOURCE_METHOD_OPTIONS;
+      case RumHttpMethod.connect:
+        return dd_rum_resource_method_t.DD_RUM_RESOURCE_METHOD_CONNECT;
     }
   }
 
