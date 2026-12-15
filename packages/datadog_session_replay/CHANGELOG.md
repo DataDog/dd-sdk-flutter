@@ -15,8 +15,8 @@
 
 ### Fixes
 
-- Icons are no longer incorrectly captured as plain text, which previously caused them to be masked by default or show missing characters in the player when using custom icon fonts.
 - `FontFamilyStrategy.fallback` no longer replaces the `MaterialIcons` font family, preventing icon glyphs from failing to render.
+- Icons are no longer incorrectly captured as plain text, which previously caused them to be masked by default or show missing characters in the player when using custom icon fonts.
 - Fixed a diff bug where a wireframe whose type changed (e.g. from image to masked text) could be skipped instead of replaced, which could cause images and icons to render incorrectly in replays.
 - Standalone (Flutter-only) apps on Android and iOS now correctly report `session.has_replay` and replay record counts on RUM views while Session Replay is actively recording, so sessions properly show as having a replay.
 - Fixed a crash (`Bad state: ... native peer has been collected`) that could occur when an image was disposed while Session Replay was still asynchronously capturing it.
