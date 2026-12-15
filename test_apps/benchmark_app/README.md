@@ -1,13 +1,13 @@
 # Flutter benchmark app
 
 Measures how much CPU, memory and frame time the Datadog Flutter SDK costs,
-starting with Session Replay. It runs in [Synthetics Mobile App Testing](https://docs.datadoghq.com/synthetics/mobile_app_testing/)
+starting with Session Replay. It runs in [Mobile App Testing](https://docs.datadoghq.com/synthetics/mobile_app_testing/)
 the same way as the iOS (`dd-sdk-ios/BenchmarkTests`) and Android
 (`dd-sdk-android/sample/benchmark`) benchmark runners.
 
 The app is a widget catalog: Controls and Views screens, plus a 
 **Composition Tree** section whose pages use Flutter compositing effects 
-(opacity, blur, colour filters, clips, shadows, masks, blend modes, nesting, 
+(opacity, blur, color filters, clips, shadows, masks, blend modes, nesting, 
 animations). Everything except one network image (Images screen) is bundled, 
 so every run draws the same thing. Photos come from:
 [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app) (MIT, see
@@ -144,8 +144,7 @@ the script header for the variables it needs). Android builds a universal APK,
 because Synthetics can't install split APKs. iOS needs a development or
 ad-hoc signed IPA.
 
-Set the tests up like the native benchmarks (see the internal Confluence page
-"Benchmarks iOS"):
+Set the tests up like the native benchmarks:
 
 * One **subtest** holds the steps. It only waits: chain **Wait** steps (300 s
   max each) for the duration you want. 9 to 14 minutes covers 4 to 6 laps.
