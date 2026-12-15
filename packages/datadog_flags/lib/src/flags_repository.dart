@@ -67,7 +67,11 @@ class FlagsRepository {
     FlagsLogger logger = const FlagsLogger(),
   }) : _logger = logger,
        _cacheOperations = _cacheOperationQueue(store, clientName),
-       _scope = flagsDataScope(fetcher.datadogConfig);
+       _scope = flagsDataScope(
+         fetcher.datadogConfig,
+         customFlagsEndpoint: fetcher.configuration.customFlagsEndpoint,
+         customFlagsHeaders: fetcher.configuration.customFlagsHeaders,
+       );
 
   /// Creates a repository that fetches through [runtime]'s HTTP client.
   ///

@@ -245,6 +245,8 @@ it requests assignments as usual.
 
 - The age counts from the time the SDK fetched the assignments. Assignments with
   a fetch time in the future are requested again.
+- Stored assignments match only the same client token, site, environment,
+  application ID, `customFlagsEndpoint`, and `customFlagsHeaders`.
 - The SDK does not refresh assignments in the background.
 - While the assignments are younger than `refetchAfter`, a context change to the
   same context does not update them. Call `refresh()` to request assignments.

@@ -117,6 +117,9 @@ final class DatadogFlagsConfiguration {
   /// them as ready and does not request assignments. Otherwise it requests
   /// assignments as usual.
   ///
+  /// Stored assignments match only the same client token, site, environment,
+  /// application ID, [customFlagsEndpoint], and [customFlagsHeaders].
+  ///
   /// The age counts from [FlagsData.date]. Assignments with a date in the
   /// future are always requested again. The client does not refresh
   /// assignments in the background and does not start a refetch timer.
