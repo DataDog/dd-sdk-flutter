@@ -230,7 +230,7 @@ final class DatadogProvider
   /// reconciliation, retry the context change through OpenFeature before refreshing.
   ///
   /// Before assignments have been activated, retries the initial context.
-  /// Activation emits ready, followed by stale when using stored assignments.
+  /// A refresh always requests assignments. Activation emits ready, followed by stale when using stored assignments.
   /// It does not emit configuration-changed. Failure without usable assignments
   /// emits error. A retry replaces the pending initial assignment request.
   /// Avoid retrying from every error event.
@@ -264,6 +264,7 @@ final class DatadogProvider
       context,
       isInitialization: !_hasCommittedContext,
       isRefresh: _hasCommittedContext,
+      reuseRecentAssignments: false,
     );
   }
 
@@ -472,6 +473,7 @@ final class DatadogProvider
     openfeature.EvaluationContext context, {
     required bool isInitialization,
     bool isRefresh = false,
+    bool reuseRecentAssignments = true,
   }) async {
     final revision = ++_contextRevision;
     final previousPending = _pendingRuntime;
@@ -515,7 +517,8 @@ final class DatadogProvider
       // A refresh, or a load after a failed strict load, needs a request.
       final client = resources.createClient(
         _resolvedClientName ?? DatadogFlags.defaultClientName,
-        reuseRecentAssignments: !isRefresh && !_requiresFreshAssignments,
+        reuseRecentAssignments:
+            reuseRecentAssignments && !_requiresFreshAssignments,
         trackEvaluations: trackEvaluations,
       );
       final lifecycle = client as DatadogFlagsClientLifecycle;

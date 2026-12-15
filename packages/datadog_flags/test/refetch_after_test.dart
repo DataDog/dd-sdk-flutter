@@ -71,8 +71,13 @@ void main() {
   DatadogFlagsConfiguration configuration({
     Duration refetchAfter = refetchAfter,
     bool withStore = true,
+    DatadogFlagsConfig flagsConfig = datadogConfig,
+    Uri? customFlagsEndpoint,
+    Map<String, String>? customFlagsHeaders,
   }) => DatadogFlagsConfiguration(
-    datadogConfig: datadogConfig,
+    datadogConfig: flagsConfig,
+    customFlagsEndpoint: customFlagsEndpoint,
+    customFlagsHeaders: customFlagsHeaders,
     httpClient: httpClient,
     store: withStore ? store : null,
     dateProvider: () => now,
@@ -91,11 +96,17 @@ void main() {
   }
 
   /// Stores assignments for [context] that were fetched at [fetchedAt].
-  Future<void> fetchAndStore(FlagsEvaluationContext context) async {
+  Future<void> fetchAndStore(
+    FlagsEvaluationContext context, {
+    Map<String, String>? customFlagsHeaders,
+  }) async {
     final fetchedNow = now;
     now = fetchedAt;
     final client = await enabledClient(
-      configuration(refetchAfter: Duration.zero),
+      configuration(
+        refetchAfter: Duration.zero,
+        customFlagsHeaders: customFlagsHeaders,
+      ),
     );
     await client.initialize(context);
     await client.shutdown();
@@ -253,6 +264,69 @@ void main() {
       expect(requests, 3);
       expect(client.status, DatadogFlagsClientStatus.ready);
     });
+
+    final requestChanges = <String, DatadogFlagsConfiguration Function()>{
+      'customFlagsEndpoint': () => configuration(
+        customFlagsEndpoint: Uri.parse(
+          'https://proxy.example.com/precompute-assignments',
+        ),
+      ),
+      'customFlagsHeaders': () =>
+          configuration(customFlagsHeaders: {'X-Tenant': 'b'}),
+      'applicationId': () => configuration(
+        flagsConfig: const DatadogFlagsConfig(
+          clientToken: 'test',
+          env: 'test',
+          site: DatadogFlagsSite.us1,
+          applicationId: 'application-id',
+        ),
+      ),
+    };
+    for (final MapEntry(key: name, value: changed) in requestChanges.entries) {
+      test('requests assignments after a change to $name', () async {
+        await fetchAndStore(userA);
+        now = fetchedAt.add(const Duration(minutes: 1));
+
+        final client = await enabledClient(changed());
+        await client.initialize(userA);
+
+        expect(requests, 1);
+      });
+    }
+
+    test('matches custom header names without case', () async {
+      await fetchAndStore(userA, customFlagsHeaders: {'X-Tenant': 'a'});
+      now = fetchedAt.add(const Duration(minutes: 1));
+
+      final client = await enabledClient(
+        configuration(customFlagsHeaders: {'x-tenant': 'a'}),
+      );
+      await client.initialize(userA);
+
+      expect(requests, 0);
+    });
+
+    test('installs the targeting context of stored assignments', () async {
+      await fetchAndStore(userA);
+      final stored = await store.read(DatadogFlags.defaultClientName);
+      await store.write(
+        DatadogFlags.defaultClientName,
+        FlagsData.fromJson({
+          ...stored!.toJson(),
+          'context': const FlagsEvaluationContext(
+            targetingKey: 'A',
+            attributes: {'plan': 'pro', strictContextSwitchingAttribute: false},
+          ).toJson(),
+        }),
+      );
+      now = fetchedAt.add(const Duration(minutes: 1));
+
+      final client = await enabledClient(configuration());
+      await client.initialize(userA);
+
+      expect(requests, 0);
+      expect(client.evaluationContext?.attributes, {'plan': 'pro'});
+    });
   });
 
   group('DatadogProvider', () {
@@ -332,6 +406,26 @@ void main() {
 
       expect(requests, 2);
       expect(client.getBooleanValue('flag', true), isFalse);
+    });
+
+    test('refresh before activation requests assignments', () async {
+      respond = () => http.Response('unavailable', 503);
+      final provider = DatadogProvider.fromConfiguration(configuration());
+      final api = createIsolatedOpenFeatureAPI();
+      addTearDown(api.shutdown);
+      await api.setEvaluationContextAndWait(
+        EvaluationContext(targetingKey: 'A', attributes: {'plan': 'pro'}),
+      );
+      await expectLater(api.setProviderAndWait(provider), throwsA(anything));
+      respond = assignments;
+      await fetchAndStore(userA);
+      now = fetchedAt.add(const Duration(minutes: 1));
+      respond = () => assignments(value: false);
+
+      await provider.refresh();
+
+      expect(requests, 1);
+      expect(api.getClient().getBooleanValue('flag', true), isFalse);
     });
   });
 
