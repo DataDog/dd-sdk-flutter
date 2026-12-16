@@ -126,13 +126,13 @@ The launch arguments Synthetics uses also work:
 
 ```bash
 # Android
-adb shell am start -n com.datadoghq.benchmarks.wonders/.MainActivity \
+adb shell am start -n com.datadoghq.benchmarks.flutter/.MainActivity \
   --es synthetics.benchmark.scenario sessionReplay \
   --es synthetics.benchmark.run instrumented
 
 # iOS Simulator
 SIMCTL_CHILD_BENCHMARK_SCENARIO=sessionReplay SIMCTL_CHILD_BENCHMARK_RUN=instrumented \
-  xcrun simctl launch --terminate-running-process booted com.datadoghq.benchmarks.wonders
+  xcrun simctl launch --terminate-running-process booted com.datadoghq.benchmarks.flutter
 ```
 
 Progress is logged with a `[Benchmark]` prefix.
@@ -169,6 +169,3 @@ split by `run`.
 | `lib/benchmark/` | Launch arguments, SDK setup per run, vitals, frame timings |
 | `lib/catalog/` | The catalog: `controls/`, `views/`, `composition_tree/` |
 | `ios/Runner/Benchmark/`, `android/.../benchmark/` | Native launch arguments, CPU/memory sampling, metrics upload |
-
-The bundle ID / application ID is still `com.datadoghq.benchmarks.wonders`,
-because the Synthetics application and the iOS signing profile are tied to it.

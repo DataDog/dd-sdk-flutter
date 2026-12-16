@@ -4,7 +4,7 @@
  * Copyright 2026-Present Datadog, Inc.
  */
 
-package com.datadoghq.benchmarks.wonders.benchmark
+package com.datadoghq.benchmarks.flutter.benchmark
 
 import android.util.Log
 import org.json.JSONArray

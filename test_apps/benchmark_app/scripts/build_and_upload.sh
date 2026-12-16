@@ -12,7 +12,7 @@
 #
 # iOS needs signing: set EXPORT_OPTIONS_PLIST to an exportOptions.plist with a
 # development or ad-hoc method, and have the certificate and provisioning
-# profile for com.datadoghq.benchmarks.wonders installed.
+# profile for com.datadoghq.benchmarks.flutter installed.
 #
 # --upload needs the datadog-ci CLI and these environment variables:
 #   DATADOG_API_KEY, DATADOG_APP_KEY  keys of the org running the Synthetics tests

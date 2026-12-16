@@ -4,9 +4,9 @@
  * Copyright 2026-Present Datadog, Inc.
  */
 
-package com.datadoghq.benchmarks.wonders
+package com.datadoghq.benchmarks.flutter
 
-import com.datadoghq.benchmarks.wonders.benchmark.BenchmarkRunnerChannel
+import com.datadoghq.benchmarks.flutter.benchmark.BenchmarkRunnerChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
