@@ -111,7 +111,8 @@ class FlagsData {
           (key, value) => MapEntry(key, value.toJson()),
         ),
       'context': context.toJson(),
-      'date': date.toIso8601String(),
+      // UTC keeps the stored instant when the time zone changes.
+      'date': date.toUtc().toIso8601String(),
       if (scope != null) 'scope': scope,
       if (obfuscation != null) ...{
         'obfuscated': true,
@@ -146,15 +147,39 @@ FlagsData _cloneFlagsData(FlagsData value) {
 }
 
 /// Identifies the assignment configuration without storing the client token.
+///
+/// The scope covers each request value that can change the assignments.
+/// Header names are compared without case.
 @internal
-String flagsDataScope(DatadogFlagsConfig configuration) => sha256
-    .convert(
-      utf8.encode(
-        jsonEncode([
-          configuration.site.name,
-          configuration.env,
-          configuration.clientToken,
-        ]),
-      ),
-    )
-    .toString();
+String flagsDataScope(
+  DatadogFlagsConfig configuration, {
+  Uri? customFlagsEndpoint,
+  Map<String, String>? customFlagsHeaders,
+}) {
+  final headers = {
+    for (final MapEntry(:key, :value)
+        in customFlagsHeaders?.entries ?? const <MapEntry<String, String>>[])
+      key.toLowerCase(): value,
+  };
+  final request = {
+    'applicationId': ?configuration.applicationId,
+    'customFlagsEndpoint': ?customFlagsEndpoint?.toString(),
+    if (headers.isNotEmpty)
+      'customFlagsHeaders': {
+        for (final key in headers.keys.toList()..sort()) key: headers[key],
+      },
+  };
+  return sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            configuration.site.name,
+            configuration.env,
+            configuration.clientToken,
+            // A scope without request values matches older stored snapshots.
+            if (request.isNotEmpty) request,
+          ]),
+        ),
+      )
+      .toString();
+}
