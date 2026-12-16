@@ -51,9 +51,18 @@ This regenerates the jnigen bindings for every package that declares a `jnigen.y
 
 ## Golden Tests
 
-Flutter Session Replay uses "golden testing" to try to ensure that the SR wireframes remain consistent and are a reasonable representation of the widgets we capture. Each golden test captures a widget tree as SR wireframes, then renders the resulting wireframes using a Flutter `CustomPainter` called `WireframeCustomPainter`. The resulting render is captured and compared to a known good, "golden" image held in `example/golden_test/goldens`. This also allows us to look at the results of simple widget captures without needing to send them to Datadog intake for verification.
+Flutter Session Replay uses "golden testing" to try to ensure that the SR wireframes remain consistent and are a reasonable representation of the widgets we capture. Each golden test captures a widget tree as SR wireframes, then renders the resulting wireframes using a Flutter `CustomPainter` called `WireframeCustomPainter`. The resulting render is captured and compared to a known good, "golden" image held in `example/golden_test/goldens/png`. This also allows us to look at the results of simple widget captures without needing to send them to Datadog intake for verification.
+
+The golden images are stored in the [dd-mobile-session-replay-snapshots](https://github.com/DataDog/dd-mobile-session-replay-snapshots) repository. This repository only commits a pointer to each image in `example/golden_test/goldens/pointers`. See [`tools/goldens.sh`](../../tools/goldens.sh) for details. You need SSH access to that repository.
 
 To write a new Golden test, follow the examples in `example/golden_test/simple_widget_golden_test.dart`.
+
+Before running the golden tests, download the images the pointers reference. Run this again whenever the pointers change, for example after switching branches:
+
+```bash
+# from the repository root
+melos goldens:pull
+```
 
 If you are making changes and need to test that you have not broken anything in the golden tests, you can run:
 
@@ -67,7 +76,11 @@ If you have made changes that require updating the golden images, run:
 ```bash
 # from ./example
 flutter test golden_test --update-goldens
+# from the repository root
+melos goldens:push
 ```
+
+`goldens:push` uploads the new images to the snapshots repository and updates the pointers. Commit the updated pointers with your change.
 
 ## Session Replay data models
 
