@@ -150,6 +150,9 @@ stages:
 .android-emulator-runner:
   extends: .infra-retry
   image: $CI_IMAGE_DOCKER
+  variables:
+    # Reserve CPU for the emulator and Gradle while allowing bursts.
+    KUBERNETES_CPU_REQUEST: 8
   tags:
     - kvm:amd64
 
