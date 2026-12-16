@@ -9,6 +9,9 @@ import DatadogProfiling
 
 /// Enables the native Datadog profiler when the Dart plugin asks for it.
 public class DatadogProfilingPlugin: NSObject, FlutterPlugin {
+    /// Profiling is enabled once per process, even with several Flutter engines or hot restarts.
+    private static var isEnabled = false
+
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
             name: "datadog_sdk_flutter.profiling",
@@ -33,6 +36,12 @@ public class DatadogProfilingPlugin: NSObject, FlutterPlugin {
             return
         }
 
+        guard !Self.isEnabled else {
+            consolePrint("⚠️ Profiling is already enabled; ignoring repeated enable call.", .warn)
+            result(nil)
+            return
+        }
+        Self.isEnabled = true
         Profiling.enable(with: configuration)
         result(nil)
     }

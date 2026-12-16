@@ -230,6 +230,7 @@ scripts:
         - 'datadog_flutter_plugin'
         - 'datadog_flutter_plugin_web'
         - 'datadog_flags_flutter'
+        - 'datadog_profiling'
 
   # Test all browser-compatible core and conformance tests on both compilers.
   unit_test:openfeature-web:

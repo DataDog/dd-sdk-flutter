@@ -64,10 +64,11 @@ final class DatadogProfilingPlugin extends DatadogPlugin {
       ('continuousSampleRate', _configuration.continuousSampleRate),
     ]) {
       if (input != null && input != encoded[name]) {
-        logger.warn(
-          'Profiling $name $input is out of range; '
-          '${encoded[name] ?? 'using the native default'} will be used.',
-        );
+        final fallback = switch (encoded[name]) {
+          final value? => '$value will be used',
+          null => 'the native default will be used',
+        };
+        logger.warn('Profiling $name $input is out of range; $fallback.');
       }
     }
 

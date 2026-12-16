@@ -9,10 +9,10 @@ part of 'datadog_profiling_configuration.dart';
 Map<String, dynamic> _$DatadogProfilingConfigurationToJson(
   DatadogProfilingConfiguration instance,
 ) => <String, dynamic>{
-  'applicationLaunchSampleRate': ?clampSampleRate(
+  'applicationLaunchSampleRate': ?_clampSampleRate(
     instance.applicationLaunchSampleRate,
   ),
-  'continuousSampleRate': ?clampSampleRate(instance.continuousSampleRate),
+  'continuousSampleRate': ?_clampSampleRate(instance.continuousSampleRate),
   'customEndpoint': ?instance.customEndpoint,
   'enableAnrTrigger': ?instance.enableAnrTrigger,
 };

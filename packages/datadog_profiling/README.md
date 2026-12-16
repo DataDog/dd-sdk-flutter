@@ -32,16 +32,14 @@ final configuration = DatadogConfiguration(
   service: '<SERVICE>',
   rumConfiguration: DatadogRumConfiguration(applicationId: '<RUM_APPLICATION_ID>'),
 )..enableProfiling(
-    const DatadogProfilingConfiguration(
-      continuousSampleRate: 100,
-      applicationLaunchSampleRate: 100,
-    ),
+    const DatadogProfilingConfiguration(),
   );
 
 await DatadogSdk.instance.initialize(configuration, TrackingConsent.granted);
 ```
 
-Sample rates are percentages between 0 and 100. Omitted values use the native default.
+Sample rates are percentages between 0 and 100. Set `continuousSampleRate` and
+`applicationLaunchSampleRate` to override the native defaults.
 Application launch profiling starts from the next launch of the app.
 
 ## License

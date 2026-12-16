@@ -8,7 +8,7 @@ import 'package:json_annotation/json_annotation.dart';
 part 'datadog_profiling_configuration.g.dart';
 
 /// Clamps [rate] to 0-100. Returns `null` for `null` and `NaN`.
-double? clampSampleRate(double? rate) {
+double? _clampSampleRate(double? rate) {
   if (rate == null || rate.isNaN) return null;
   return rate.clamp(0.0, 100.0);
 }
@@ -29,17 +29,20 @@ final class DatadogProfilingConfiguration {
   /// Application launch profiling is armed for the *next* process launch, not
   /// the current one. Defaults to 5 on iOS and 15 on Android. Remote
   /// configuration can override this value.
-  @JsonKey(toJson: clampSampleRate)
+  @JsonKey(toJson: _clampSampleRate)
   final double? applicationLaunchSampleRate;
 
   /// Percentage of sessions that run continuous profiling.
   ///
   /// Defaults to 5 on iOS and 15 on Android. Remote configuration can override
   /// this value.
-  @JsonKey(toJson: clampSampleRate)
+  @JsonKey(toJson: _clampSampleRate)
   final double? continuousSampleRate;
 
   /// Custom endpoint to send profiles to.
+  ///
+  /// Must be a full absolute URL, for example `https://example.com/api/v2/profile`.
+  /// On iOS an invalid value is ignored with a warning.
   ///
   /// Defaults to the endpoint of the configured Datadog site.
   final String? customEndpoint;

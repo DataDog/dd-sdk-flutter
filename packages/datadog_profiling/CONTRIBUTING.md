@@ -19,4 +19,11 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## Native tests
 
-Native tests for the Android and iOS bridges live with their sources in `android/` and `ios/`.
+The Android bridge has unit tests in `android/src/test`. Run them from the example app:
+
+```bash
+cd example/android
+JAVA_HOME=<JDK 17 or 21> ./gradlew :datadog_profiling:testDebugUnitTest
+```
+
+The iOS bridge has no unit tests yet.

@@ -94,7 +94,9 @@ void main() {
       }, (e, _) => uncaught.add(e));
 
       expect(uncaught, isEmpty);
-      verify(() => logger.error(any())).called(1);
+      verify(
+        () => logger.error(any(that: contains('Failed to enable profiling'))),
+      ).called(1);
     }, skip: kIsWeb);
   }
 
@@ -127,10 +129,40 @@ void main() {
       const DatadogProfilingConfiguration(continuousSampleRate: 150),
     ).initialize();
 
-    verify(() => logger.warn(any())).called(1);
+    verify(
+      () => logger.warn(
+        any(
+          that: allOf(
+            contains('continuousSampleRate 150.0'),
+            contains('100.0 will be used'),
+          ),
+        ),
+      ),
+    ).called(1);
     verify(
       () =>
           channel.invokeMethod<void>('enable', {'continuousSampleRate': 100.0}),
+    ).called(1);
+  }, skip: kIsWeb);
+
+  test('warns that the native default is used for a NaN sample rate', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
+    createPlugin(
+      const DatadogProfilingConfiguration(
+        applicationLaunchSampleRate: double.nan,
+      ),
+    ).initialize();
+
+    verify(
+      () => logger.warn(
+        any(
+          that: allOf(
+            contains('applicationLaunchSampleRate NaN'),
+            contains('out of range; the native default will be used.'),
+          ),
+        ),
+      ),
     ).called(1);
   }, skip: kIsWeb);
 
