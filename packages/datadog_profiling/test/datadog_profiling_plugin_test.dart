@@ -133,4 +133,14 @@ void main() {
           channel.invokeMethod<void>('enable', {'continuousSampleRate': 100.0}),
     ).called(1);
   }, skip: kIsWeb);
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test('is a no-op on web with $platform target platform', () {
+      debugDefaultTargetPlatformOverride = platform;
+
+      createPlugin().initialize();
+
+      verifyNever(() => channel.invokeMethod<void>(any(), any()));
+    }, skip: !kIsWeb);
+  }
 }
