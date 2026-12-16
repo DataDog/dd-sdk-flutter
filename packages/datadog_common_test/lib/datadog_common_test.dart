@@ -8,6 +8,7 @@ import 'dart:io' show Platform;
 
 import 'src/is_web.dart';
 
+export 'src/ci_http_proxy.dart';
 export 'src/data_helpers.dart';
 export 'src/decoder_helpers.dart';
 export 'src/decoders/log_decoder.dart';

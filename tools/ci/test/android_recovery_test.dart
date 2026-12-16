@@ -79,6 +79,7 @@ Future<void> main() => TestPlatform.android.recoverDevice!();
           'ANDROID_HOME': sdkPath,
           'ANDROID_EMULATOR_SDK': '33',
           'CI_PROJECT_DIR': ciProjectPath,
+          'HTTPS_PROXY': '',
         },
       );
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');

@@ -6,6 +6,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:ci_helpers/android_helpers.dart';
 import 'package:ci_helpers/integration_test_platform.dart';
 import 'package:ci_helpers/integration_test_runner.dart';
 import 'package:ci_helpers/swift_package_manager.dart';
@@ -69,6 +70,7 @@ Future<void> main(List<String> arguments) async {
     dartDefines: [
       for (final name in ['DD_CLIENT_TOKEN', 'DD_APPLICATION_ID'])
         if (Platform.environment[name] case final value?) '$name=$value',
+      if (platform == TestPlatform.android) ?androidEgressProxyDartDefine(),
     ],
     extraArgs: [if (results['verbose'] == true) '--verbose'],
     startupTimeout: Duration(
