@@ -192,7 +192,6 @@ for example after switching branches:
 
 ```bash
 # from the repository root
-(cd tools/ci && dart pub get)  # once, to install the tool's dependencies
 melos external_data:fetch
 ```
 
@@ -200,11 +199,11 @@ Files are cached in `.build/external-data`, so fetching again needs no network u
 a lockfile changed. `melos external_data:verify` checks, offline, that every `dest`
 matches its lockfile.
 
-The `external_data` tool, `tools/ci/bin/external_data.dart`, takes the names of the
+The `external_data` tool, `tools/external_data/bin/external_data.dart`, takes the names of the
 datasets to work on. Without names, `fetch` and `verify` work on every dataset,
 and `update` on every consumer, while `publish` takes exactly one producer. Pass
 names and options to melos after `--`. Run
-`dart tools/ci/bin/external_data.dart help` for every command and option.
+`dart tools/external_data/bin/external_data.dart help` for every command and option.
 
 #### Updating a dataset
 

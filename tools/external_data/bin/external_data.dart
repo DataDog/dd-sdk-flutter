@@ -4,8 +4,8 @@
 
 import 'dart:io';
 
-import 'package:ci_helpers/cli_logging.dart';
-import 'package:ci_helpers/external_data/cli.dart';
+import 'package:external_data/cli_logging.dart';
+import 'package:external_data/cli.dart';
 import 'package:git/git.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;

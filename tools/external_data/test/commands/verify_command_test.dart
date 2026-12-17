@@ -5,10 +5,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ci_helpers/external_data/blob_cache.dart';
-import 'package:ci_helpers/external_data/lockfile.dart';
-import 'package:ci_helpers/external_data/commands/dataset_command.dart';
-import 'package:ci_helpers/external_data/commands/verify_command.dart';
+import 'package:external_data/blob_cache.dart';
+import 'package:external_data/lockfile.dart';
+import 'package:external_data/commands/dataset_command.dart';
+import 'package:external_data/commands/verify_command.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';

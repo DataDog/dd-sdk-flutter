@@ -6,11 +6,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ci_helpers/external_data/backend.dart';
-import 'package:ci_helpers/external_data/blob_cache.dart';
-import 'package:ci_helpers/external_data/commands/dataset_command.dart';
-import 'package:ci_helpers/external_data/commands/fetch_command.dart';
-import 'package:ci_helpers/external_data/lockfile.dart';
+import 'package:external_data/backend.dart';
+import 'package:external_data/blob_cache.dart';
+import 'package:external_data/commands/dataset_command.dart';
+import 'package:external_data/commands/fetch_command.dart';
+import 'package:external_data/lockfile.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;

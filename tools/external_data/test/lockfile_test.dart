@@ -5,7 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ci_helpers/external_data/lockfile.dart';
+import 'package:external_data/lockfile.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
