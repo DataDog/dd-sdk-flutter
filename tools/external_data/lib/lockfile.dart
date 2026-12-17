@@ -162,29 +162,29 @@ final class Lockfile {
 
   String? validate() {
     final Lockfile(:commit, :source, :prefix, :branch) = this;
-    if (repo.split('/').length != 2 || validatePath(repo) != null) {
+    if (repo.split('/').length != 2 || PathProblem.of(repo) != null) {
       return '"repo" must be "owner/name", got "$repo"';
     }
-    if (validatePath(dest) case final problem?) {
+    if (PathProblem.of(dest) case final problem?) {
       return '"dest" ${problem.message}';
     }
     for (final MapEntry(key: path, value: hash) in files.entries) {
-      if (validatePath(path) case final problem?) {
+      if (PathProblem.of(path) case final problem?) {
         return '"files" path "$path" ${problem.message}';
       }
-      if (!isLowercaseHex(hash, length: 64)) {
+      if (!_isLowercaseHex(hash, length: 64)) {
         return '"files" hash of "$path" must be a lowercase sha256, got "$hash"';
       }
     }
     switch (kind) {
       case DatasetKind.consumer:
-        if (commit == null || !isLowercaseHex(commit, length: 40)) {
+        if (commit == null || !_isLowercaseHex(commit, length: 40)) {
           return 'consumers need a 40-character lowercase "commit"';
         }
         if (source == null) return 'consumers need a "source"';
         // An empty source is the repository's root.
         if (source.isNotEmpty) {
-          if (validatePath(source) case final problem?) {
+          if (PathProblem.of(source) case final problem?) {
             return '"source" ${problem.message}';
           }
         }
@@ -196,12 +196,43 @@ final class Lockfile {
         }
         if (source != null) return 'only consumers have a "source"';
         if (branch == null) return 'producers need the store\'s "branch"';
-        if (prefix == null || validatePath(prefix) != null) {
+        if (prefix == null || PathProblem.of(prefix) != null) {
           return 'producers need a "prefix" folder in the store';
         }
     }
     if (branch != null && branch.isEmpty) return '"branch" can\'t be empty';
     return null;
+  }
+
+  /// The lockfile of the dataset [name]:
+  /// `<root>/external_data/<name>.lock.json`.
+  static File fileOf(Directory root, String name) =>
+      File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'));
+
+  /// Reads every lockfile in `<root>/external_data`, by dataset name.
+  ///
+  /// Throws a [LockfileException] on the first invalid one.
+  static SplayTreeMap<String, Lockfile> readAll(Directory root) {
+    final directory = Directory(p.join(root.path, lockfilesDirectory));
+    final lockfiles = SplayTreeMap<String, Lockfile>();
+    if (!directory.existsSync()) return lockfiles;
+    for (final entity in directory.listSync()) {
+      final name = p.basename(entity.path);
+      if (entity is! File || !name.endsWith(lockfileExtension)) continue;
+      final lockfile = Lockfile.read(entity);
+      for (final MapEntry(key: dataset, value: other) in lockfiles.entries) {
+        if (lockfile.destIn(root).overlaps(other.destIn(root))) {
+          throw LockfileException(
+            entity.path,
+            '"dest" "${lockfile.dest}" overlaps the dest of $dataset, '
+            '"${other.dest}"',
+          );
+        }
+      }
+      lockfiles[name.substring(0, name.length - lockfileExtension.length)] =
+          lockfile;
+    }
+    return lockfiles;
   }
 }
 
@@ -215,23 +246,23 @@ enum PathProblem {
   const PathProblem(this.message);
 
   final String message;
-}
 
-/// What makes [path] unusable as a lockfile path, or null if it's a relative,
-/// normalized POSIX path.
-PathProblem? validatePath(String path) {
-  if (path.isEmpty) return PathProblem.empty;
-  if (path.contains(r'\')) return PathProblem.backslash;
-  if (path.startsWith('/')) return PathProblem.absolute;
-  if (path.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
-    return PathProblem.notNormalized;
+  /// What makes [path] unusable as a lockfile path, or null if it's a
+  /// relative, normalized POSIX path.
+  static PathProblem? of(String path) {
+    if (path.isEmpty) return empty;
+    if (path.contains(r'\')) return backslash;
+    if (path.startsWith('/')) return absolute;
+    if (path.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
+      return notNormalized;
+    }
+    return null;
   }
-  return null;
 }
 
 /// Whether [value] is [length] lowercase hexadecimal digits, as git commits
 /// and sha256 hashes are written.
-bool isLowercaseHex(String value, {required int length}) =>
+bool _isLowercaseHex(String value, {required int length}) =>
     value.length == length &&
     value.codeUnits.every(
       (c) => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66),
@@ -247,34 +278,4 @@ extension DirectoryOverlap on Directory {
         p.isWithin(path, otherPath) ||
         p.isWithin(otherPath, path);
   }
-}
-
-/// The lockfile of the dataset [name]: `<root>/external_data/<name>.lock.json`.
-File lockfileOf(Directory root, String name) =>
-    File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'));
-
-/// Reads every lockfile in `<root>/external_data`, by dataset name.
-///
-/// Throws a [LockfileException] on the first invalid one.
-SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {
-  final directory = Directory(p.join(root.path, lockfilesDirectory));
-  final lockfiles = SplayTreeMap<String, Lockfile>();
-  if (!directory.existsSync()) return lockfiles;
-  for (final entity in directory.listSync()) {
-    final name = p.basename(entity.path);
-    if (entity is! File || !name.endsWith(lockfileExtension)) continue;
-    final lockfile = Lockfile.read(entity);
-    for (final MapEntry(key: dataset, value: other) in lockfiles.entries) {
-      if (lockfile.destIn(root).overlaps(other.destIn(root))) {
-        throw LockfileException(
-          entity.path,
-          '"dest" "${lockfile.dest}" overlaps the dest of $dataset, '
-          '"${other.dest}"',
-        );
-      }
-    }
-    lockfiles[name.substring(0, name.length - lockfileExtension.length)] =
-        lockfile;
-  }
-  return lockfiles;
 }

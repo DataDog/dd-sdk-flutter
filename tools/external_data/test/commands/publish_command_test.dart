@@ -20,7 +20,8 @@ class _MockBackend extends Mock implements ExternalDataBackend {}
 
 void main() {
   const dest = 'fixtures/data';
-  String hashOf(String content) => sha256OfBytes(utf8.encode(content));
+  String hashOf(String content) =>
+      BlobCache.sha256OfBytes(utf8.encode(content));
 
   late Directory root;
   late _MockBackend backend;
@@ -74,7 +75,7 @@ void main() {
     return 'flutter/${hash[0]}/$hash.png';
   }
 
-  File goldensLockfile() => lockfileOf(root, 'goldens');
+  File goldensLockfile() => Lockfile.fileOf(root, 'goldens');
 
   Future<LockfileChange> updateFrom(
     Lockfile lockfile, {

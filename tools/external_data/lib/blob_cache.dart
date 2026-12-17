@@ -11,11 +11,6 @@ import 'package:path/path.dart' as p;
 /// cache.
 const toolDirectory = '.build/external-data';
 
-Future<String> sha256OfFile(File file) async =>
-    (await sha256.bind(file.openRead()).first).toString();
-
-String sha256OfBytes(List<int> bytes) => sha256.convert(bytes).toString();
-
 final class BlobHashMismatch implements Exception {
   BlobHashMismatch(this.expected, this.actual);
 
@@ -29,6 +24,14 @@ final class BlobHashMismatch implements Exception {
 /// Files by sha256, shared by every dataset, so switching branches or
 /// datasets never downloads the same content twice.
 final class BlobCache {
+  /// The sha256 of [file]'s contents, in lowercase hex.
+  static Future<String> sha256OfFile(File file) async =>
+      (await sha256.bind(file.openRead()).first).toString();
+
+  /// The sha256 of [bytes], in lowercase hex.
+  static String sha256OfBytes(List<int> bytes) =>
+      sha256.convert(bytes).toString();
+
   BlobCache(this.directory);
 
   /// `<root>/.build/external-data/blobs`

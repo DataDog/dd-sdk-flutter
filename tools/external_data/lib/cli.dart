@@ -14,8 +14,9 @@ import 'commands/update_command.dart';
 import 'commands/verify_command.dart';
 
 /// Runs `external_data` with [arguments], logging to [logger], and returns
-/// the exit code. `--verbose` lowers the root level to [Level.FINE], which
-/// logs the git commands and HTTP requests the backends make.
+/// the exit code. `--verbose` lowers [logger]'s level to [Level.FINE], which
+/// logs the git commands and HTTP requests the backends make; that needs
+/// [hierarchicalLoggingEnabled], which `configureCliLogging` sets.
 ///
 /// [reader] downloads datasets, with the GitHub API when `GH_TOKEN` is set
 /// and git otherwise. [publisher] uploads producer files, with git and the
@@ -28,7 +29,7 @@ Future<int> runExternalData(
   ExternalDataBackend? reader,
   ExternalDataBackend? publisher,
 }) async {
-  reader ??= backendFromEnvironment(logger: logger);
+  reader ??= ExternalDataBackend.fromEnvironment(logger: logger);
   publisher ??= RetryingBackend(GitBackend(logger: logger), logger: logger);
   final runner =
       CommandRunner<int>(
@@ -48,7 +49,7 @@ Future<int> runExternalData(
         ..addCommand(PublishCommand(root, publisher, logger));
   try {
     final results = runner.parse(arguments);
-    if (results.flag('verbose')) Logger.root.level = Level.FINE;
+    if (results.flag('verbose')) logger.level = Level.FINE;
     return await runner.runCommand(results) ?? 0;
   } on UsageException catch (e) {
     logger.severe(e);

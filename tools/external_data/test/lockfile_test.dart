@@ -111,6 +111,14 @@ void main() {
         'sha256',
       ),
       (
+        'a non-hex hash',
+        {
+          ...consumer,
+          'files': {'a.json': 'g' * 64},
+        },
+        'sha256',
+      ),
+      (
         'a sha1 hash',
         {
           ...consumer,
@@ -281,7 +289,7 @@ void main() {
     });
   });
 
-  group('validatePath', () {
+  group('PathProblem.of', () {
     for (final (path, problem) in [
       ('cases/a.json', null),
       ('', PathProblem.empty),
@@ -292,20 +300,7 @@ void main() {
       ('../a.json', PathProblem.notNormalized),
     ]) {
       test('returns $problem for "$path"', () {
-        expect(validatePath(path), problem);
-      });
-    }
-  });
-
-  group('isLowercaseHex', () {
-    for (final (value, expected) in [
-      ('0123456789abcdef', true),
-      ('0123456789ABCDEF', false),
-      ('0123456789abcdeg', false),
-      ('0123456789abcde', false),
-    ]) {
-      test('is $expected for "$value" at length 16', () {
-        expect(isLowercaseHex(value, length: 16), expected);
+        expect(PathProblem.of(path), problem);
       });
     }
   });
@@ -324,7 +319,7 @@ void main() {
     }
   });
 
-  group('readLockfiles', () {
+  group('Lockfile.readAll', () {
     late Directory root;
 
     setUp(() => root = Directory.systemTemp.createTempSync('external_data_'));
@@ -337,7 +332,7 @@ void main() {
     }
 
     test('is empty without a external_data folder', () {
-      expect(readLockfiles(root), isEmpty);
+      expect(Lockfile.readAll(root), isEmpty);
     });
 
     test('reads lockfiles by dataset name, sorted', () {
@@ -345,7 +340,7 @@ void main() {
       writeLockfile('flags_precomputed.lock.json', consumer);
       writeLockfile('README.md', {});
 
-      final lockfiles = readLockfiles(root);
+      final lockfiles = Lockfile.readAll(root);
 
       expect(lockfiles.keys, ['flags_precomputed', 'sr_goldens']);
       expect(lockfiles['sr_goldens']?.kind, DatasetKind.producer);
@@ -360,7 +355,10 @@ void main() {
         writeLockfile('a.lock.json', {...consumer, 'dest': first});
         writeLockfile('b.lock.json', {...producer, 'dest': second});
 
-        expect(() => readLockfiles(root), throwsInvalid('overlaps the dest'));
+        expect(
+          () => Lockfile.readAll(root),
+          throwsInvalid('overlaps the dest'),
+        );
       });
     }
 
@@ -368,14 +366,14 @@ void main() {
       writeLockfile('a.lock.json', {...consumer, 'dest': 'fixtures/data'});
       writeLockfile('b.lock.json', {...producer, 'dest': 'fixtures/data2'});
 
-      expect(readLockfiles(root).keys, ['a', 'b']);
+      expect(Lockfile.readAll(root).keys, ['a', 'b']);
     });
 
     test('fails on an invalid lockfile, naming it', () {
       writeLockfile('broken.lock.json', {...consumer}..remove('commit'));
 
       expect(
-        () => readLockfiles(root),
+        () => Lockfile.readAll(root),
         throwsA(
           isA<LockfileException>().having(
             (e) => e.path,

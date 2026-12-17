@@ -18,6 +18,8 @@ import 'package:test/test.dart';
 
 class _MockBackend extends Mock implements ExternalDataBackend {}
 
+final _logger = Logger('test');
+
 void main() {
   const repo = 'DataDog/dd-mobile-session-replay-snapshots';
 
@@ -73,6 +75,7 @@ void main() {
       'reads the requested files at the commit their ref resolves to',
       () async {
         final backend = GitHubTarballBackend(
+          logger: _logger,
           token: 'secret',
           client: gitHub(
             await gzippedTar({
@@ -106,6 +109,7 @@ void main() {
         List.generate(2 << 20, (_) => 97 + (seed = seed * 31 % 1000003) % 26),
       );
       final backend = GitHubTarballBackend(
+        logger: _logger,
         token: 'secret',
         client: gitHub(
           await gzippedTar({'large.png': large, 'after.png': 'x'}),
@@ -122,6 +126,7 @@ void main() {
 
     test('reads a directory, with the commit its ref resolves to', () async {
       final backend = GitHubTarballBackend(
+        logger: _logger,
         token: 'secret',
         client: gitHub(
           await gzippedTar({
@@ -141,6 +146,7 @@ void main() {
 
     test('fails to resolve an unknown ref', () async {
       final backend = GitHubTarballBackend(
+        logger: _logger,
         token: 'secret',
         client: MockClient((_) async => http.Response('No commit', 422)),
       );
@@ -159,6 +165,7 @@ void main() {
 
     test('fails when the tarball download fails', () async {
       final backend = GitHubTarballBackend(
+        logger: _logger,
         token: 'secret',
         client: gitHub(utf8.encode('Not Found'), tarballStatus: 404),
       );
@@ -179,6 +186,7 @@ void main() {
       test('aborts the $stage request when it takes too long', () async {
         final aborted = Completer<void>();
         final backend = GitHubTarballBackend(
+          logger: _logger,
           token: 'secret',
           timeout: const Duration(milliseconds: 10),
           client: MockClient.streaming((request, _) async {
@@ -216,6 +224,7 @@ void main() {
 
     test('fails when the download takes too long', () async {
       final backend = GitHubTarballBackend(
+        logger: _logger,
         token: 'secret',
         timeout: const Duration(milliseconds: 10),
         client: MockClient((_) => Completer<http.Response>().future),
@@ -274,7 +283,10 @@ void main() {
         'ios/0/0.png': 'ios',
       });
       head = await commitFiles(upstream, {'flutter/a/a.png': 'a2'});
-      backend = GitBackend(urlFor: (repo) => Uri.file(upstream).toString());
+      backend = GitBackend(
+        logger: _logger,
+        urlFor: (repo) => Uri.file(upstream).toString(),
+      );
     });
     tearDown(() => directory.deleteSync(recursive: true));
 
@@ -324,6 +336,7 @@ void main() {
 
     test('reads a local checkout by path', () async {
       final checkout = GitBackend(
+        logger: _logger,
         urlFor: (_) => p.join(directory.path, 'upstream'),
       );
 
@@ -336,6 +349,7 @@ void main() {
       final upstream = p.join(directory.path, 'upstream');
       await commitFiles(upstream, {'cases/lines.json': 'a\nb\n'});
       final converting = GitBackend(
+        logger: _logger,
         urlFor: (_) => Uri.file(upstream).toString(),
         environment: {
           'GIT_CONFIG_COUNT': '1',
@@ -447,6 +461,7 @@ void main() {
       await git(['commit', '-q', '-m', 'seed'], workingDirectory: seed);
       await git(['push', '-q', store, 'snapshots'], workingDirectory: seed);
       backend = GitBackend(
+        logger: _logger,
         urlFor: (_) => Uri.file(store).toString(),
         signCommits: false,
         environment: identity,
@@ -499,6 +514,7 @@ void main() {
 
     test('stores the bytes as given, whatever core.autocrlf says', () async {
       final converting = GitBackend(
+        logger: _logger,
         urlFor: (_) => Uri.file(store).toString(),
         signCommits: false,
         environment: {
@@ -630,9 +646,12 @@ void main() {
     });
   });
 
-  group('backendFromEnvironment', () {
+  group('ExternalDataBackend.fromEnvironment', () {
     test('uses the GitHub API with GH_TOKEN', () {
-      final backend = backendFromEnvironment(environment: {'GH_TOKEN': 't'});
+      final backend = ExternalDataBackend.fromEnvironment(
+        environment: {'GH_TOKEN': 't'},
+        logger: Logger('test'),
+      );
 
       expect(
         (backend as RetryingBackend).backend,
@@ -645,7 +664,10 @@ void main() {
       ('with an empty GH_TOKEN', {'GH_TOKEN': ''}),
     ]) {
       test('uses git $name', () {
-        final backend = backendFromEnvironment(environment: environment);
+        final backend = ExternalDataBackend.fromEnvironment(
+          environment: environment,
+          logger: Logger('test'),
+        );
 
         expect((backend as RetryingBackend).backend, isA<GitBackend>());
       });

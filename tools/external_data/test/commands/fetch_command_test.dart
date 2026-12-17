@@ -21,7 +21,8 @@ class _MockBackend extends Mock implements ExternalDataBackend {}
 void main() {
   const dest = 'fixtures/data';
   final commit = 'c' * 40;
-  String hashOf(String content) => sha256OfBytes(utf8.encode(content));
+  String hashOf(String content) =>
+      BlobCache.sha256OfBytes(utf8.encode(content));
 
   late Directory root;
   late BlobCache cache;

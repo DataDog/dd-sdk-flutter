@@ -159,7 +159,7 @@ abstract base class DatasetCommand extends Command<int> {
 
   /// The lockfiles named by the arguments, or all of them if there are none.
   Map<String, Lockfile> selectedLockfiles() {
-    final lockfiles = readLockfiles(root);
+    final lockfiles = Lockfile.readAll(root);
     final names = arguments.rest;
     if (names.isEmpty) return lockfiles;
     final unknown = names.where((name) => !lockfiles.containsKey(name));
@@ -235,7 +235,7 @@ abstract base class DatasetCommand extends Command<int> {
       final file = found[path];
       if (file == null) {
         missing.add(path);
-      } else if (await sha256OfFile(file) != hash) {
+      } else if (await BlobCache.sha256OfFile(file) != hash) {
         mismatched.add(path);
       }
     }
@@ -300,7 +300,7 @@ abstract base class DatasetCommand extends Command<int> {
   Future<Map<String, String>> cacheFiles(Map<String, Uint8List> files) async {
     final hashes = <String, String>{};
     for (final MapEntry(key: path, value: bytes) in files.entries) {
-      final hash = sha256OfBytes(bytes);
+      final hash = BlobCache.sha256OfBytes(bytes);
       await cache.put(hash, bytes);
       hashes[path] = hash;
     }
@@ -316,7 +316,7 @@ abstract base class DatasetCommand extends Command<int> {
     ExternalDataBackend backend,
   ) async {
     await fetchDataset(name, change.current, backend);
-    if (change.isChanged) change.current.write(lockfileOf(root, name));
+    if (change.isChanged) change.current.write(Lockfile.fileOf(root, name));
   }
 
   /// Downloads the files at [paths] that the cache lacks, and returns how

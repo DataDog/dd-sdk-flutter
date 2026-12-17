@@ -28,6 +28,20 @@ typedef _PathFilter = bool Function(String path);
 
 /// Reads files from a GitHub repository.
 abstract interface class ExternalDataBackend {
+  /// Picks the backend for this environment: the GitHub API when `GH_TOKEN`
+  /// is set, as on CI, whose git mirror doesn't serve private repositories,
+  /// and git with the developer's own credentials otherwise.
+  factory ExternalDataBackend.fromEnvironment({
+    required Logger logger,
+    Map<String, String>? environment,
+  }) {
+    final token = (environment ?? Platform.environment)['GH_TOKEN'];
+    final backend = token != null && token.isNotEmpty
+        ? GitHubTarballBackend(token: token, logger: logger)
+        : GitBackend(logger: logger);
+    return RetryingBackend(backend, logger: logger);
+  }
+
   /// Reads [paths] of [repo] (`owner/name`) at [ref], a commit or branch.
   ///
   /// Paths that don't exist at [ref] are left out of the result.
@@ -53,29 +67,14 @@ abstract interface class ExternalDataBackend {
   });
 }
 
-/// Picks the backend for this environment: the GitHub API when `GH_TOKEN` is
-/// set, as on CI, whose git mirror doesn't serve private repositories, and
-/// git with the developer's own credentials otherwise.
-ExternalDataBackend backendFromEnvironment({
-  Map<String, String>? environment,
-  Logger? logger,
-}) {
-  final token = (environment ?? Platform.environment)['GH_TOKEN'];
-  final backend = token != null && token.isNotEmpty
-      ? GitHubTarballBackend(token: token, logger: logger)
-      : GitBackend(logger: logger);
-  return RetryingBackend(backend, logger: logger);
-}
-
 /// Downloads [ref]'s tarball with the GitHub API.
 final class GitHubTarballBackend implements ExternalDataBackend {
   GitHubTarballBackend({
     required this.token,
     http.Client? client,
     this.timeout = const Duration(minutes: 5),
-    Logger? logger,
-  }) : _client = client ?? http.Client(),
-       logger = logger ?? Logger('external_data');
+    required this.logger,
+  }) : _client = client ?? http.Client();
 
   final String token;
   final Duration timeout;
@@ -218,9 +217,8 @@ final class GitBackend implements ExternalDataBackend {
     this.signCommits = true,
     this.environment = const {},
     this.timeout = const Duration(minutes: 5),
-    Logger? logger,
-  }) : _urlFor = urlFor ?? ((repo) => 'git@github.com:$repo.git'),
-       logger = logger ?? Logger('external_data');
+    required this.logger,
+  }) : _urlFor = urlFor ?? ((repo) => 'git@github.com:$repo.git');
 
   final String Function(String repo) _urlFor;
 
@@ -486,10 +484,9 @@ final class RetryingBackend implements ExternalDataBackend {
     this.attempts = 3,
     this.delay = const Duration(seconds: 2),
     Future<void> Function(Duration)? sleep,
-    Logger? logger,
+    required this.logger,
   }) : assert(attempts > 0),
-       _sleep = sleep ?? Future.delayed,
-       logger = logger ?? Logger('external_data');
+       _sleep = sleep ?? Future.delayed;
 
   final ExternalDataBackend backend;
   final int attempts;

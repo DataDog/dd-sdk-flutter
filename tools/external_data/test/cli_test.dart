@@ -37,7 +37,10 @@ void main() {
       if (record.level >= Level.WARNING) '${record.message}\n',
   ].join();
 
-  setUpAll(() => registerFallbackValue(<String>{}));
+  setUpAll(() {
+    registerFallbackValue(<String>{});
+    hierarchicalLoggingEnabled = true;
+  });
 
   setUp(() async {
     root = Directory.systemTemp.createTempSync('external_data_cli_');
@@ -56,7 +59,7 @@ void main() {
   });
   tearDown(() async {
     await subscription.cancel();
-    Logger.root.level = Level.INFO;
+    logger.level = null;
     root.deleteSync(recursive: true);
   });
 
@@ -67,7 +70,7 @@ void main() {
       commit: 'c' * 40,
       source: name,
       dest: 'data/$name',
-      files: {file: sha256OfBytes(utf8.encode(file))},
+      files: {file: BlobCache.sha256OfBytes(utf8.encode(file))},
     ).write(
       File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'))
         ..createSync(recursive: true),
@@ -81,7 +84,7 @@ void main() {
     prefix: 'flutter',
     dest: 'data/goldens',
     files: const {},
-  ).write(lockfileOf(root, 'goldens')..createSync(recursive: true));
+  ).write(Lockfile.fileOf(root, 'goldens')..createSync(recursive: true));
 
   Future<int> run(List<String> arguments) => runExternalData(
     arguments,
@@ -107,7 +110,8 @@ void main() {
   test('--verbose logs at the fine level', () async {
     expect(await run(['--verbose', 'verify']), 0);
 
-    expect(Logger.root.level, Level.FINE);
+    expect(logger.level, Level.FINE);
+    expect(Logger.root.level, isNot(Level.FINE));
   });
 
   test('fetches only the named datasets', () async {
@@ -198,7 +202,7 @@ void main() {
 
       expect(out(), contains('flags: ccccccc -> ddddddd'));
       expect(out(), endsWith('changed=true\n'));
-      expect(Lockfile.read(lockfileOf(root, 'flags')).commit, newCommit);
+      expect(Lockfile.read(Lockfile.fileOf(root, 'flags')).commit, newCommit);
       verify(() => backend.readDirectory(any(), any(), any())).called(1);
     });
 
@@ -236,10 +240,10 @@ void main() {
 
       expect(await run(['update', 'flags', '--source', checkout.path]), 0);
 
-      final lockfile = Lockfile.read(lockfileOf(root, 'flags'));
+      final lockfile = Lockfile.read(Lockfile.fileOf(root, 'flags'));
       expect(lockfile.commit, head);
       expect(lockfile.files, {
-        'a.json': sha256OfBytes(utf8.encode('unpushed')),
+        'a.json': BlobCache.sha256OfBytes(utf8.encode('unpushed')),
       });
       expect(err(), contains('Warning: $head comes from'));
       verifyNever(() => backend.readDirectory(any(), any(), any()));
@@ -288,7 +292,9 @@ void main() {
 
       expect(out(), contains('goldens: uploaded 1 new file(s)'));
       expect(out(), endsWith('changed=true\n'));
-      expect(Lockfile.read(lockfileOf(root, 'goldens')).files.keys, ['a.png']);
+      expect(Lockfile.read(Lockfile.fileOf(root, 'goldens')).files.keys, [
+        'a.png',
+      ]);
     });
 
     for (final (name, arguments, message) in [

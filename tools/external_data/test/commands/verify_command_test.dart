@@ -41,7 +41,7 @@ void main() {
     destFile(path)
       ..createSync(recursive: true)
       ..writeAsStringSync(content);
-    return sha256OfBytes(utf8.encode(content));
+    return BlobCache.sha256OfBytes(utf8.encode(content));
   }
 
   group('verifyDest', () {
@@ -64,7 +64,7 @@ void main() {
       final lockfile = lockfileWith({
         'kept.png': write('kept.png', 'kept'),
         'changed.png': write('changed.png', 'old'),
-        'missing.png': sha256OfBytes(utf8.encode('missing')),
+        'missing.png': BlobCache.sha256OfBytes(utf8.encode('missing')),
       });
       write('changed.png', 'new');
       write('nested/extra.png', 'extra');

@@ -13,7 +13,7 @@ void main() {
   late Directory root;
   late BlobCache cache;
   final content = utf8.encode('golden');
-  final hash = sha256OfBytes(content);
+  final hash = BlobCache.sha256OfBytes(content);
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('blob_cache_');
@@ -28,7 +28,7 @@ void main() {
     const expected =
         'dd56de4137951d9c92681b03416ec15f886b4482a27e3a517d32f085244cbe5d';
     expect(hash, expected);
-    expect(await sha256OfFile(file), expected);
+    expect(await BlobCache.sha256OfFile(file), expected);
   });
 
   test('stores and copies a blob', () async {
