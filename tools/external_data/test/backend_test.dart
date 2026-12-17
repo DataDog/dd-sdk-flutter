@@ -9,7 +9,6 @@ import 'dart:typed_data';
 
 import 'package:external_data/backend.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
@@ -17,6 +16,8 @@ import 'package:tar/tar.dart';
 import 'package:test/test.dart';
 
 class _MockBackend extends Mock implements ExternalDataBackend {}
+
+class _MockHttpClient extends Mock implements http.Client {}
 
 void main() {
   final logger = Logger('test');
@@ -52,12 +53,25 @@ void main() {
     final sha = 'd' * 40;
     late List<http.BaseRequest> requests;
 
+    setUpAll(() => registerFallbackValue(http.Request('GET', Uri())));
     setUp(() => requests = []);
+
+    /// An [http.Client] whose requests [respond] answers.
+    http.Client clientAnswering(
+      Future<http.StreamedResponse> Function(http.BaseRequest request) respond,
+    ) {
+      final client = _MockHttpClient();
+      when(() => client.send(any())).thenAnswer(
+        (invocation) =>
+            respond(invocation.positionalArguments.single as http.BaseRequest),
+      );
+      return client;
+    }
 
     /// Resolves every ref to [sha], and serves [tarball] in small chunks, like
     /// a real response, so the tar reader reuses its buffers.
-    MockClient gitHub(List<int> tarball, {int tarballStatus = 200}) =>
-        MockClient.streaming((request, _) async {
+    http.Client gitHub(List<int> tarball, {int tarballStatus = 200}) =>
+        clientAnswering((request) async {
           requests.add(request);
           if (request.url.path.contains('/commits/')) {
             return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
@@ -148,7 +162,12 @@ void main() {
       final backend = GitHubTarballBackend(
         logger: logger,
         token: 'secret',
-        client: MockClient((_) async => http.Response('No commit', 422)),
+        client: clientAnswering(
+          (_) async => http.StreamedResponse(
+            Stream.value(utf8.encode('No commit')),
+            422,
+          ),
+        ),
       );
 
       expect(
@@ -189,7 +208,7 @@ void main() {
           logger: logger,
           token: 'secret',
           timeout: const Duration(milliseconds: 10),
-          client: MockClient.streaming((request, _) async {
+          client: clientAnswering((request) async {
             if (!request.url.path.contains('/$stage/')) {
               return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
             }
@@ -227,7 +246,9 @@ void main() {
         logger: logger,
         token: 'secret',
         timeout: const Duration(milliseconds: 10),
-        client: MockClient((_) => Completer<http.Response>().future),
+        client: clientAnswering(
+          (_) => Completer<http.StreamedResponse>().future,
+        ),
       );
 
       expect(
