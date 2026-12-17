@@ -7,7 +7,8 @@ import 'dart:io';
 
 import 'package:ci_helpers/external_data/blob_cache.dart';
 import 'package:ci_helpers/external_data/lockfile.dart';
-import 'package:ci_helpers/external_data/verify.dart';
+import 'package:ci_helpers/external_data/commands/dataset_command.dart';
+import 'package:ci_helpers/external_data/commands/verify_command.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -28,6 +29,11 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('verify_'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  Future<VerifyResult> verifyDest(Lockfile lockfile) =>
+      VerifyCommand(root, StringBuffer()).verifyDest(lockfile);
+  Future<String?> destError(Lockfile lockfile) =>
+      VerifyCommand(root, StringBuffer()).destError(lockfile);
+
   File destFile(String path) => File(p.join(root.path, dest, path));
 
   String write(String path, String content) {
@@ -44,13 +50,13 @@ void main() {
         'nested/b.png': write('nested/b.png', 'b'),
       });
 
-      final result = await verifyDest(root, lockfile);
+      final result = await verifyDest(lockfile);
 
       expect(result.isUpToDate, isTrue);
     });
 
     test('is up to date for an empty dataset without a dest', () async {
-      expect((await verifyDest(root, lockfileWith({}))).isUpToDate, isTrue);
+      expect((await verifyDest(lockfileWith({}))).isUpToDate, isTrue);
     });
 
     test('reports missing, changed and extra files', () async {
@@ -62,7 +68,7 @@ void main() {
       write('changed.png', 'new');
       write('nested/extra.png', 'extra');
 
-      final result = await verifyDest(root, lockfile);
+      final result = await verifyDest(lockfile);
 
       expect(result.isUpToDate, isFalse);
       expect(result.missing, ['missing.png']);
@@ -84,7 +90,7 @@ void main() {
       write('nested/.DS_Store', '');
       Directory(p.join(root.path, dest, 'empty')).createSync();
 
-      expect((await verifyDest(root, lockfile)).isUpToDate, isTrue);
+      expect((await verifyDest(lockfile)).isUpToDate, isTrue);
     });
 
     test('rejects a link in place of a file', () async {
@@ -93,7 +99,7 @@ void main() {
       destFile('a.png').deleteSync();
       Link(destFile('a.png').path).createSync(real.path);
 
-      final result = await verifyDest(root, lockfileWith({'a.png': hash}));
+      final result = await verifyDest(lockfileWith({'a.png': hash}));
 
       expect(result.missing, ['a.png']);
       expect(result.extra, ['a.png']);
@@ -118,19 +124,19 @@ void main() {
     test('accepts an ignored dest that does not exist yet', () async {
       ignore('png/');
 
-      expect(await destError(root, lockfileWith({})), isNull);
+      expect(await destError(lockfileWith({})), isNull);
     });
 
     test('accepts an ignored dest that exists', () async {
       ignore('png/');
       write('a.png', 'a');
 
-      expect(await destError(root, lockfileWith({})), isNull);
+      expect(await destError(lockfileWith({})), isNull);
     });
 
     test('rejects a dest that is not ignored', () async {
       expect(
-        await destError(root, lockfileWith({})),
+        await destError(lockfileWith({})),
         contains('must be git-ignored'),
       );
     });
@@ -141,7 +147,7 @@ void main() {
       ignore('png/');
 
       expect(
-        await destError(root, lockfileWith({})),
+        await destError(lockfileWith({})),
         contains('holds tracked files'),
       );
     });
@@ -164,7 +170,7 @@ void main() {
         );
 
         expect(
-          await destError(root, lockfile),
+          await destError(lockfile),
           contains('overlaps .build/external-data'),
         );
       });
@@ -173,10 +179,7 @@ void main() {
     test('reports git failures outside a repository', () async {
       Directory(p.join(root.path, '.git')).deleteSync(recursive: true);
 
-      expect(
-        await destError(root, lockfileWith({})),
-        startsWith('Couldn\'t list'),
-      );
+      expect(await destError(lockfileWith({})), startsWith('Couldn\'t list'));
     });
   });
 }

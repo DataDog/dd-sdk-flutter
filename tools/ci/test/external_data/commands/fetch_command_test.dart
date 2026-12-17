@@ -8,7 +8,8 @@ import 'dart:typed_data';
 
 import 'package:ci_helpers/external_data/backend.dart';
 import 'package:ci_helpers/external_data/blob_cache.dart';
-import 'package:ci_helpers/external_data/fetch.dart';
+import 'package:ci_helpers/external_data/commands/dataset_command.dart';
+import 'package:ci_helpers/external_data/commands/fetch_command.dart';
 import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
@@ -76,13 +77,11 @@ void main() {
     };
   }
 
-  Future<FetchResult> fetch(Lockfile lockfile) => fetchDataset(
-    'dataset',
-    lockfile,
-    root: root,
-    backend: backend,
-    cache: cache,
-  );
+  Future<FetchResult> fetch(Lockfile lockfile) => FetchCommand(
+    root,
+    () => backend,
+    StringBuffer(),
+  ).fetchDataset('dataset', lockfile, backend);
 
   setUpAll(() => registerFallbackValue(<String>{}));
 
@@ -199,7 +198,7 @@ void main() {
     await expectLater(
       fetch(consumerOf({'a.json': 'a'})),
       throwsA(
-        isA<FetchException>().having(
+        isA<DatasetException>().having(
           (e) => e.message,
           'message',
           allOf(
@@ -218,7 +217,7 @@ void main() {
     await expectLater(
       fetch(producerOf({'a.png': 'a'})),
       throwsA(
-        isA<FetchException>().having(
+        isA<DatasetException>().having(
           (e) => e.message,
           'message',
           contains('a.png (${hashOf('a')}) was never uploaded'),
@@ -233,7 +232,7 @@ void main() {
     await expectLater(
       fetch(consumerOf({'a.json': 'a'})),
       throwsA(
-        isA<FetchException>().having(
+        isA<DatasetException>().having(
           (e) => e.message,
           'message',
           contains('doesn\'t match the lockfile'),
@@ -250,7 +249,7 @@ void main() {
     await expectLater(
       fetch(consumerOf({'a.json': 'a'})),
       throwsA(
-        isA<FetchException>().having(
+        isA<DatasetException>().having(
           (e) => e.message,
           'message',
           contains('must be git-ignored'),
