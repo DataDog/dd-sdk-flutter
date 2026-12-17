@@ -80,10 +80,9 @@ void main() {
     bool removeMissing = false,
   }) {
     lockfile.write(goldensLockfile()..createSync(recursive: true));
-    return PublishCommand(root, () => backend, StringBuffer()).publishProducer(
+    return PublishCommand(root, backend, StringBuffer()).publishProducer(
       'goldens',
       lockfile,
-      backend,
       from: rendered,
       removeMissing: removeMissing,
     );

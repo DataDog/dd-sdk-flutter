@@ -79,7 +79,7 @@ void main() {
 
   Future<FetchResult> fetch(Lockfile lockfile) => FetchCommand(
     root,
-    () => backend,
+    backend,
     StringBuffer(),
   ).fetchDataset('dataset', lockfile, backend);
 

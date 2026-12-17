@@ -12,7 +12,7 @@ import '../lockfile.dart';
 import 'dataset_command.dart';
 
 final class PublishCommand extends DatasetCommand {
-  PublishCommand(super.root, this._backend, super.out) {
+  PublishCommand(super.root, this.publisher, super.out) {
     argParser
       ..addOption(
         'from',
@@ -28,9 +28,7 @@ final class PublishCommand extends DatasetCommand {
       );
   }
 
-  /// Uploads need write access, so this is git with the developer's own
-  /// credentials even when `GH_TOKEN` is set.
-  final ExternalDataBackend Function() _backend;
+  final ExternalDataBackend publisher;
 
   @override
   String get name => 'publish';
@@ -60,7 +58,6 @@ final class PublishCommand extends DatasetCommand {
     final change = await publishProducer(
       name,
       lockfile,
-      _backend(),
       from: Directory(from),
       removeMissing: argResults?.flag('remove-missing') ?? false,
     );
@@ -78,8 +75,7 @@ final class PublishCommand extends DatasetCommand {
   /// others.
   Future<LockfileChange> publishProducer(
     String name,
-    Lockfile lockfile,
-    ExternalDataBackend backend, {
+    Lockfile lockfile, {
     required Directory from,
     bool removeMissing = false,
   }) async {
@@ -121,7 +117,7 @@ final class PublishCommand extends DatasetCommand {
     // the store doesn't have.
     final uploaded = unchanged
         ? 0
-        : await backend.writeFiles(lockfile.repo, current.ref, {
+        : await publisher.writeFiles(lockfile.repo, current.ref, {
             for (final MapEntry(key: path, value: bytes) in files.entries)
               if (lockfile.files[path] != hashes[path])
                 current.remotePath(path): bytes,
@@ -131,7 +127,7 @@ final class PublishCommand extends DatasetCommand {
       current: current,
       uploaded: uploaded,
     );
-    await applyChange(name, change, backend);
+    await applyChange(name, change, publisher);
     return change;
   }
 }

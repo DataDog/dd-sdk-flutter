@@ -67,8 +67,8 @@ void main() {
   Future<int> run(List<String> arguments) => runExternalData(
     arguments,
     root: root,
-    backend: () => backend,
-    uploadBackend: () => backend,
+    reader: backend,
+    publisher: backend,
     out: out,
     err: err,
   );

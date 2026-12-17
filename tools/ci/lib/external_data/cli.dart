@@ -12,21 +12,22 @@ import 'commands/publish_command.dart';
 import 'commands/update_command.dart';
 import 'commands/verify_command.dart';
 
-typedef BackendFactory = ExternalDataBackend Function();
-
-/// Uploads need write access, so they use git with the developer's own
-/// credentials even when `GH_TOKEN` is set.
-ExternalDataBackend _gitBackend() => RetryingBackend(GitBackend());
-
 /// Runs `external_data` with [arguments], and returns the exit code.
+///
+/// [reader] downloads datasets, with the GitHub API when `GH_TOKEN` is set
+/// and git otherwise. [publisher] uploads producer files, with git and the
+/// developer's own credentials even when `GH_TOKEN` is set, since uploads
+/// need write access.
 Future<int> runExternalData(
   List<String> arguments, {
   required Directory root,
-  BackendFactory backend = backendFromEnvironment,
-  BackendFactory uploadBackend = _gitBackend,
+  ExternalDataBackend? reader,
+  ExternalDataBackend? publisher,
   StringSink? out,
   StringSink? err,
 }) async {
+  reader ??= backendFromEnvironment();
+  publisher ??= RetryingBackend(GitBackend());
   out ??= stdout;
   err ??= stderr;
   final runner =
@@ -35,10 +36,10 @@ Future<int> runExternalData(
           'Fetches, verifies, updates, and publishes the test data that '
               'external_data/*.lock.json pins outside this repository.',
         )
-        ..addCommand(FetchCommand(root, backend, out))
+        ..addCommand(FetchCommand(root, reader, out))
         ..addCommand(VerifyCommand(root, out))
-        ..addCommand(UpdateCommand(root, backend, out))
-        ..addCommand(PublishCommand(root, uploadBackend, out));
+        ..addCommand(UpdateCommand(root, reader, out))
+        ..addCommand(PublishCommand(root, publisher, out));
   try {
     return await runner.run(arguments) ?? 0;
   } on UsageException catch (e) {

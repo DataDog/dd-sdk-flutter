@@ -6,9 +6,9 @@ import '../backend.dart';
 import 'dataset_command.dart';
 
 final class FetchCommand extends DatasetCommand {
-  FetchCommand(super.root, this._backend, super.out);
+  FetchCommand(super.root, this.reader, super.out);
 
-  final ExternalDataBackend Function() _backend;
+  final ExternalDataBackend reader;
 
   @override
   String get name => 'fetch';
@@ -20,10 +20,9 @@ final class FetchCommand extends DatasetCommand {
 
   @override
   Future<int> run() async {
-    final backend = _backend();
     for (final MapEntry(key: name, value: lockfile)
         in selectedLockfiles().entries) {
-      final result = await fetchDataset(name, lockfile, backend);
+      final result = await fetchDataset(name, lockfile, reader);
       out.writeln(result.describe(name));
     }
     return 0;

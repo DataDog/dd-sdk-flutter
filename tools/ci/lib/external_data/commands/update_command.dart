@@ -12,7 +12,7 @@ import '../lockfile.dart';
 import 'dataset_command.dart';
 
 final class UpdateCommand extends DatasetCommand {
-  UpdateCommand(super.root, this._backend, super.out) {
+  UpdateCommand(super.root, this.reader, super.out) {
     argParser
       ..addOption(
         'ref',
@@ -30,7 +30,7 @@ final class UpdateCommand extends DatasetCommand {
       );
   }
 
-  final ExternalDataBackend Function() _backend;
+  final ExternalDataBackend reader;
 
   @override
   String get name => 'update';
@@ -65,10 +65,8 @@ final class UpdateCommand extends DatasetCommand {
       final change = await updateConsumer(
         name,
         lockfile,
-        source == null
-            ? _backend()
-            : GitBackend(urlFor: (_) => Directory(source).absolute.path),
-        ref: ref ?? (source == null ? null : 'HEAD'),
+        ref: ref,
+        source: source,
       );
       out.writeln(change.describe(name));
       if (source != null && change.isChanged) {
@@ -87,15 +85,20 @@ final class UpdateCommand extends DatasetCommand {
   /// Moves a consumer's commit to [ref] and rewrites its lockfile, unless no
   /// file changed. Then makes its dest match, from the cache.
   ///
-  /// [ref] defaults to the lockfile's branch, or the default branch of its
-  /// repository.
+  /// Reads the local checkout at [source] instead of the upstream repository
+  /// when set. [ref] defaults to the checkout's HEAD then, and otherwise to
+  /// the lockfile's branch, or the default branch of its repository.
   Future<LockfileChange> updateConsumer(
     String name,
-    Lockfile lockfile,
-    ExternalDataBackend backend, {
+    Lockfile lockfile, {
     String? ref,
+    String? source,
   }) async {
-    final resolvedRef = ref ?? lockfile.branch ?? 'HEAD';
+    final backend = source == null
+        ? reader
+        : GitBackend(urlFor: (_) => Directory(source).absolute.path);
+    final resolvedRef =
+        ref ?? (source == null ? lockfile.branch : null) ?? 'HEAD';
     final (:commit, files: snapshot) = await backend.readDirectory(
       lockfile.repo,
       resolvedRef,

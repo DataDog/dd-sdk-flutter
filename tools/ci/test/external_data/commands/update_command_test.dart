@@ -66,9 +66,9 @@ void main() {
     lockfile.write(lockfileFile()..createSync(recursive: true));
     return UpdateCommand(
       root,
-      () => backend,
+      backend,
       StringBuffer(),
-    ).updateConsumer('flags', lockfile, backend, ref: ref);
+    ).updateConsumer('flags', lockfile, ref: ref);
   }
 
   test(
