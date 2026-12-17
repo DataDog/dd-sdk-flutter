@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ci_helpers/test_data/backend.dart';
+import 'package:ci_helpers/external_data/backend.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
@@ -15,7 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:tar/tar.dart';
 import 'package:test/test.dart';
 
-class _MockBackend extends Mock implements TestDataBackend {}
+class _MockBackend extends Mock implements ExternalDataBackend {}
 
 void main() {
   const repo = 'DataDog/dd-mobile-session-replay-snapshots';
@@ -377,7 +377,7 @@ void main() {
     test('fails on an unknown ref, cleaning up', () async {
       final before = Directory.systemTemp
           .listSync()
-          .where((e) => p.basename(e.path).startsWith('test_data_git_'))
+          .where((e) => p.basename(e.path).startsWith('external_data_git_'))
           .length;
 
       await expectLater(
@@ -393,7 +393,7 @@ void main() {
       expect(
         Directory.systemTemp
             .listSync()
-            .where((e) => p.basename(e.path).startsWith('test_data_git_'))
+            .where((e) => p.basename(e.path).startsWith('external_data_git_'))
             .length,
         before,
       );

@@ -12,7 +12,7 @@ import 'package:path/path.dart' as p;
 
 part 'lockfile.g.dart';
 
-const lockfilesDirectory = 'test_data';
+const lockfilesDirectory = 'external_data';
 const lockfileExtension = '.lock.json';
 
 @JsonEnum()
@@ -34,7 +34,7 @@ final class LockfileException implements Exception {
 ///
 /// Each file is downloaded to [dest], which must be git-ignored, and checked
 /// against its sha256 in [files]. Committing [files] makes PR diffs show
-/// which files changed, and lets `test_data verify` run offline.
+/// which files changed, and lets `external_data verify` run offline.
 @immutable
 @JsonSerializable(disallowUnrecognizedKeys: true, includeIfNull: false)
 final class Lockfile {
@@ -92,7 +92,7 @@ final class Lockfile {
   /// The branch of [repo] to read.
   ///
   /// For producers, the store's branch, which fetching reads at its head.
-  /// For consumers, the branch `test_data update` moves [commit] to; if
+  /// For consumers, the branch `external_data update` moves [commit] to; if
   /// null, the repository's default branch.
   final String? branch;
 
@@ -215,11 +215,11 @@ extension PathOverlap on String {
       p.posix.isWithin(other, this);
 }
 
-/// The lockfile of the dataset [name]: `<root>/test_data/<name>.lock.json`.
+/// The lockfile of the dataset [name]: `<root>/external_data/<name>.lock.json`.
 File lockfileOf(Directory root, String name) =>
     File(p.join(root.path, lockfilesDirectory, '$name$lockfileExtension'));
 
-/// Reads every lockfile in `<root>/test_data`, by dataset name.
+/// Reads every lockfile in `<root>/external_data`, by dataset name.
 ///
 /// Throws a [LockfileException] on the first invalid one.
 SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {

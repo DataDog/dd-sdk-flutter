@@ -6,15 +6,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ci_helpers/test_data/backend.dart';
-import 'package:ci_helpers/test_data/blob_cache.dart';
-import 'package:ci_helpers/test_data/fetch.dart';
-import 'package:ci_helpers/test_data/lockfile.dart';
+import 'package:ci_helpers/external_data/backend.dart';
+import 'package:ci_helpers/external_data/blob_cache.dart';
+import 'package:ci_helpers/external_data/fetch.dart';
+import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-class _MockBackend extends Mock implements TestDataBackend {}
+class _MockBackend extends Mock implements ExternalDataBackend {}
 
 void main() {
   const dest = 'fixtures/data';
@@ -204,7 +204,7 @@ void main() {
           'message',
           allOf(
             contains('cases/a.json isn\'t in DataDog/ffe-system-test-data'),
-            contains('melos test_data:update dataset'),
+            contains('melos external_data:update dataset'),
           ),
         ),
       ),

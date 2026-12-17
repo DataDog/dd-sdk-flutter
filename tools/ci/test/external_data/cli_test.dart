@@ -6,15 +6,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ci_helpers/test_data/backend.dart';
-import 'package:ci_helpers/test_data/blob_cache.dart';
-import 'package:ci_helpers/test_data/cli.dart';
-import 'package:ci_helpers/test_data/lockfile.dart';
+import 'package:ci_helpers/external_data/backend.dart';
+import 'package:ci_helpers/external_data/blob_cache.dart';
+import 'package:ci_helpers/external_data/cli.dart';
+import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-class _MockBackend extends Mock implements TestDataBackend {}
+class _MockBackend extends Mock implements ExternalDataBackend {}
 
 void main() {
   late Directory root;
@@ -25,7 +25,7 @@ void main() {
   setUpAll(() => registerFallbackValue(<String>{}));
 
   setUp(() async {
-    root = Directory.systemTemp.createTempSync('test_data_cli_');
+    root = Directory.systemTemp.createTempSync('external_data_cli_');
     backend = _MockBackend();
     out = StringBuffer();
     err = StringBuffer();
@@ -55,7 +55,7 @@ void main() {
     );
   }
 
-  Future<int> run(List<String> arguments) => runTestData(
+  Future<int> run(List<String> arguments) => runExternalData(
     arguments,
     root: root,
     backend: () => backend,

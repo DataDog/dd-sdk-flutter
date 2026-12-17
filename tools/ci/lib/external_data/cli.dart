@@ -13,14 +13,14 @@ import 'lockfile.dart';
 import 'update.dart';
 import 'verify.dart';
 
-typedef BackendFactory = TestDataBackend Function();
+typedef BackendFactory = ExternalDataBackend Function();
 
 /// Uploads need write access, so they use git with the developer's own
 /// credentials even when `GH_TOKEN` is set.
-TestDataBackend _gitBackend() => RetryingBackend(GitBackend());
+ExternalDataBackend _gitBackend() => RetryingBackend(GitBackend());
 
-/// Runs `test_data` with [arguments], and returns the exit code.
-Future<int> runTestData(
+/// Runs `external_data` with [arguments], and returns the exit code.
+Future<int> runExternalData(
   List<String> arguments, {
   required Directory root,
   BackendFactory backend = backendFromEnvironment,
@@ -32,8 +32,8 @@ Future<int> runTestData(
   err ??= stderr;
   final runner =
       CommandRunner<int>(
-          'test_data',
-          'Fetches, verifies, and updates the test data that test_data/*.lock.json '
+          'external_data',
+          'Fetches, verifies, and updates the test data that external_data/*.lock.json '
               'pins outside this repository.',
         )
         ..addCommand(_FetchCommand(root, backend, out))
@@ -86,7 +86,7 @@ final class _FetchCommand extends _DatasetCommand {
   @override
   String get description =>
       'Copies the files of each dataset to its dest, downloading only the '
-      'ones not cached in .build/test-data.';
+      'ones not cached in .build/external-data.';
 
   @override
   Future<int> run() async {

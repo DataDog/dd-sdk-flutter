@@ -5,7 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ci_helpers/test_data/lockfile.dart';
+import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -67,10 +67,10 @@ void main() {
 
     test('includes the path in errors', () {
       expect(
-        () => Lockfile.parse('{}', path: 'test_data/x.lock.json'),
+        () => Lockfile.parse('{}', path: 'external_data/x.lock.json'),
         throwsA(
           isA<LockfileException>()
-              .having((e) => e.path, 'path', 'test_data/x.lock.json')
+              .having((e) => e.path, 'path', 'external_data/x.lock.json')
               .having((e) => '$e', 'toString', contains('x.lock.json')),
         ),
       );
@@ -278,7 +278,7 @@ void main() {
   group('readLockfiles', () {
     late Directory root;
 
-    setUp(() => root = Directory.systemTemp.createTempSync('test_data_'));
+    setUp(() => root = Directory.systemTemp.createTempSync('external_data_'));
     tearDown(() => root.deleteSync(recursive: true));
 
     void writeLockfile(String name, Map<String, dynamic> json) {
@@ -287,7 +287,7 @@ void main() {
         ..writeAsStringSync(jsonEncode(json));
     }
 
-    test('is empty without a test_data folder', () {
+    test('is empty without a external_data folder', () {
       expect(readLockfiles(root), isEmpty);
     });
 

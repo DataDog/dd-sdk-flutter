@@ -38,7 +38,7 @@ final class VerifyResult {
         lines.add('  $path ($label)');
       }
     }
-    lines.add('Run `melos test_data:fetch` to update it.');
+    lines.add('Run `melos external_data:fetch` to update it.');
     return lines.join('\n');
   }
 }

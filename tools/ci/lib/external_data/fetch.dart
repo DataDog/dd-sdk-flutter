@@ -50,7 +50,7 @@ Future<FetchResult> fetchDataset(
   String name,
   Lockfile lockfile, {
   required Directory root,
-  required TestDataBackend backend,
+  required ExternalDataBackend backend,
   required BlobCache cache,
 }) async {
   if (await destError(root, lockfile) case final error?) {
@@ -105,7 +105,7 @@ Future<int> _download(
   String name,
   Lockfile lockfile,
   Set<String> paths, {
-  required TestDataBackend backend,
+  required ExternalDataBackend backend,
   required BlobCache cache,
 }) async {
   final missing = {
@@ -130,10 +130,10 @@ Future<int> _download(
       throw FetchException(switch (lockfile.kind) {
         DatasetKind.consumer =>
           '$name: $remotePath isn\'t in $at. If it moved upstream, run '
-              '`melos test_data:update $name`.',
+              '`melos external_data:update $name`.',
         DatasetKind.producer =>
           '$name: $path ($hash) was never uploaded to $at. Whoever changed '
-              'it must run `melos test_data:update $name`.',
+              'it must run `melos external_data:update $name`.',
       });
     }
     try {

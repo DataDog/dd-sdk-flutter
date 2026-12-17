@@ -4,10 +4,10 @@
 
 import 'dart:io';
 
-import 'package:ci_helpers/test_data/cli.dart';
+import 'package:ci_helpers/external_data/cli.dart';
 
-/// See `dart tools/ci/bin/test_data.dart --help`.
+/// See `dart tools/ci/bin/external_data.dart --help`.
 Future<void> main(List<String> arguments) async {
   final root = File.fromUri(Platform.script).parent.parent.parent.parent;
-  exitCode = await runTestData(arguments, root: root);
+  exitCode = await runExternalData(arguments, root: root);
 }

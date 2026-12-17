@@ -26,7 +26,7 @@ typedef Snapshot = ({String commit, Map<String, Uint8List> files});
 typedef _PathFilter = bool Function(String path);
 
 /// Reads files from a GitHub repository.
-abstract interface class TestDataBackend {
+abstract interface class ExternalDataBackend {
   /// Reads [paths] of [repo] (`owner/name`) at [ref], a commit or branch.
   ///
   /// Paths that don't exist at [ref] are left out of the result.
@@ -55,7 +55,7 @@ abstract interface class TestDataBackend {
 /// Picks the backend for this environment: the GitHub API when `GH_TOKEN` is
 /// set, as on CI, whose git mirror doesn't serve private repositories, and
 /// git with the developer's own credentials otherwise.
-TestDataBackend backendFromEnvironment({Map<String, String>? environment}) {
+ExternalDataBackend backendFromEnvironment({Map<String, String>? environment}) {
   final token = (environment ?? Platform.environment)['GH_TOKEN'];
   final backend = token != null && token.isNotEmpty
       ? GitHubTarballBackend(token: token)
@@ -73,7 +73,7 @@ extension on String {
 }
 
 /// Downloads [ref]'s tarball with the GitHub API.
-final class GitHubTarballBackend implements TestDataBackend {
+final class GitHubTarballBackend implements ExternalDataBackend {
   GitHubTarballBackend({
     required this.token,
     http.Client? client,
@@ -209,7 +209,7 @@ final class GitHubTarballBackend implements TestDataBackend {
 
 /// Fetches with the git CLI, so it uses the developer's SSH keys or
 /// credential helper.
-final class GitBackend implements TestDataBackend {
+final class GitBackend implements ExternalDataBackend {
   GitBackend({
     String Function(String repo)? urlFor,
     this.signCommits = true,
@@ -264,7 +264,7 @@ final class GitBackend implements TestDataBackend {
     Map<String, Uint8List> files, {
     required String message,
   }) async {
-    final directory = Directory.systemTemp.createTempSync('test_data_git_');
+    final directory = Directory.systemTemp.createTempSync('external_data_git_');
     try {
       Future<String> git(List<String> arguments, {String? stdin}) =>
           _git(directory, arguments, stdin: stdin);
@@ -324,7 +324,7 @@ final class GitBackend implements TestDataBackend {
   }
 
   Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) async {
-    final directory = Directory.systemTemp.createTempSync('test_data_git_');
+    final directory = Directory.systemTemp.createTempSync('external_data_git_');
     try {
       Future<String> git(List<String> arguments, {String? stdin}) =>
           _git(directory, arguments, stdin: stdin);
@@ -470,7 +470,7 @@ extension on Uint8List {
 }
 
 /// Retries a backend's failures, which are usually network hiccups.
-final class RetryingBackend implements TestDataBackend {
+final class RetryingBackend implements ExternalDataBackend {
   RetryingBackend(
     this.backend, {
     this.attempts = 3,
@@ -479,7 +479,7 @@ final class RetryingBackend implements TestDataBackend {
   }) : assert(attempts > 0),
        _sleep = sleep ?? Future.delayed;
 
-  final TestDataBackend backend;
+  final ExternalDataBackend backend;
   final int attempts;
   final Duration delay;
   final Future<void> Function(Duration) _sleep;

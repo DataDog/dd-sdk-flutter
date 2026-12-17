@@ -92,7 +92,7 @@ Future<UpdateResult> updateConsumer(
   String name,
   Lockfile lockfile, {
   required Directory root,
-  required TestDataBackend backend,
+  required ExternalDataBackend backend,
   required BlobCache cache,
   String? ref,
 }) async {
@@ -138,7 +138,7 @@ Future<UpdateResult> updateProducer(
   String name,
   Lockfile lockfile, {
   required Directory root,
-  required TestDataBackend backend,
+  required ExternalDataBackend backend,
   required BlobCache cache,
   required Directory from,
   bool removeMissing = false,
@@ -217,7 +217,7 @@ Future<void> _apply(
   String name,
   UpdateResult result, {
   required Directory root,
-  required TestDataBackend backend,
+  required ExternalDataBackend backend,
   required BlobCache cache,
 }) async {
   await fetchDataset(

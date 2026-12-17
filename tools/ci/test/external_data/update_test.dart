@@ -6,16 +6,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ci_helpers/test_data/backend.dart';
-import 'package:ci_helpers/test_data/blob_cache.dart';
-import 'package:ci_helpers/test_data/fetch.dart';
-import 'package:ci_helpers/test_data/lockfile.dart';
-import 'package:ci_helpers/test_data/update.dart';
+import 'package:ci_helpers/external_data/backend.dart';
+import 'package:ci_helpers/external_data/blob_cache.dart';
+import 'package:ci_helpers/external_data/fetch.dart';
+import 'package:ci_helpers/external_data/lockfile.dart';
+import 'package:ci_helpers/external_data/update.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-class _MockBackend extends Mock implements TestDataBackend {}
+class _MockBackend extends Mock implements ExternalDataBackend {}
 
 void main() {
   const repo = 'DataDog/ffe-system-test-data';

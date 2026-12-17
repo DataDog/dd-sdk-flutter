@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 
 /// The folder, relative to the repository root, where the tool keeps its
 /// cache.
-const toolDirectory = '.build/test-data';
+const toolDirectory = '.build/external-data';
 
 Future<String> sha256OfFile(File file) async =>
     (await sha256.bind(file.openRead()).first).toString();
@@ -31,7 +31,7 @@ final class BlobHashMismatch implements Exception {
 final class BlobCache {
   BlobCache(this.directory);
 
-  /// `<root>/.build/test-data/blobs`
+  /// `<root>/.build/external-data/blobs`
   BlobCache.inRepository(Directory root)
     : this(
         Directory(

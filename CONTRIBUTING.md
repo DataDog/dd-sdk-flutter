@@ -184,7 +184,7 @@ Test style:
 
 Some tests read files stored in other repositories, such as shared conformance
 fixtures or golden images. Each set of files, a dataset, is pinned by a lockfile,
-`test_data/<name>.lock.json`, that records the repository and the sha256 of every
+`external_data/<name>.lock.json`, that records the repository and the sha256 of every
 file. The files themselves are copied to the dataset's git-ignored `dest` folder.
 
 Download them before running these tests, and again whenever a lockfile changes,
@@ -193,17 +193,17 @@ for example after switching branches:
 ```bash
 # from the repository root
 (cd tools/ci && dart pub get)  # once, to install the tool's dependencies
-melos test_data:fetch
+melos external_data:fetch
 ```
 
-Files are cached in `.build/test-data`, so fetching again needs no network unless
-a lockfile changed. `melos test_data:verify` checks, offline, that every `dest`
+Files are cached in `.build/external-data`, so fetching again needs no network unless
+a lockfile changed. `melos external_data:verify` checks, offline, that every `dest`
 matches its lockfile.
 
-The `test_data` tool, `tools/ci/bin/test_data.dart`, takes the names of the
+The `external_data` tool, `tools/ci/bin/external_data.dart`, takes the names of the
 datasets to work on. Without names, `fetch` and `verify` work on every dataset,
 and `update` on every consumer. Pass names and options to melos after `--`. Run
-`dart tools/ci/bin/test_data.dart help` for every command and option.
+`dart tools/ci/bin/external_data.dart help` for every command and option.
 
 #### Updating a dataset
 
@@ -214,7 +214,7 @@ A dataset is one of two kinds:
   files:
 
   ```bash
-  melos test_data:update -- <name>
+  melos external_data:update -- <name>
   ```
 
   `--ref <ref>` moves to another branch, tag, or commit. To try an upstream
@@ -227,7 +227,7 @@ A dataset is one of two kinds:
   them into a folder, then run:
 
   ```bash
-  melos test_data:update -- <name> --from <folder>
+  melos external_data:update -- <name> --from <folder>
   ```
 
   This needs write access to the store repository over SSH, and signs the
@@ -241,7 +241,7 @@ Either way, `update` rewrites the lockfile only if a file changed, and fills
 #### Adding a dataset
 
 1. Add the `dest` folder to a `.gitignore`.
-1. Write `test_data/<name>.lock.json` with an empty `files` object. For a
+1. Write `external_data/<name>.lock.json` with an empty `files` object. For a
    consumer:
 
    ```json
@@ -257,7 +257,7 @@ Either way, `update` rewrites the lockfile only if a file changed, and fills
 
    For a producer, replace `commit` and `source` with the store's `branch` and
    the `prefix` folder to store the files in.
-1. Fill `files` with `melos test_data:update -- <name>`, adding `--from <folder>`
+1. Fill `files` with `melos external_data:update -- <name>`, adding `--from <folder>`
    for a producer.
 
 ## Reviews

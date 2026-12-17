@@ -5,9 +5,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ci_helpers/test_data/blob_cache.dart';
-import 'package:ci_helpers/test_data/lockfile.dart';
-import 'package:ci_helpers/test_data/verify.dart';
+import 'package:ci_helpers/external_data/blob_cache.dart';
+import 'package:ci_helpers/external_data/lockfile.dart';
+import 'package:ci_helpers/external_data/verify.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -74,7 +74,7 @@ void main() {
         '  missing.png (missing)\n'
         '  changed.png (changed)\n'
         '  nested/extra.png (not in the lockfile)\n'
-        'Run `melos test_data:fetch` to update it.',
+        'Run `melos external_data:fetch` to update it.',
       );
     });
 
@@ -148,9 +148,9 @@ void main() {
 
     for (final overlapping in [
       '.build',
-      '.build/test-data',
-      '.build/test-data/blobs/data',
-      '.build/Test-Data',
+      '.build/external-data',
+      '.build/external-data/blobs/data',
+      '.build/External-Data',
     ]) {
       test('rejects $overlapping, which overlaps the cache', () async {
         ignore('.build/');
@@ -165,7 +165,7 @@ void main() {
 
         expect(
           await destError(root, lockfile),
-          contains('overlaps .build/test-data'),
+          contains('overlaps .build/external-data'),
         );
       });
     }
