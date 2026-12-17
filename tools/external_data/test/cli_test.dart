@@ -224,6 +224,7 @@ void main() {
       verify(() => backend.readDirectory(any(), 'v2', 'flags')).called(1);
     });
 
+    // The Windows CI image's git (2.26) predates `git fetch --stdin`.
     test('reads a local checkout with --source', () async {
       writeLockfile('flags', 'a.json');
       final checkout = Directory(p.join(root.path, 'checkout'))..createSync();
@@ -247,7 +248,7 @@ void main() {
       });
       expect(err(), contains('Warning: $head comes from'));
       verifyNever(() => backend.readDirectory(any(), any(), any()));
-    });
+    }, testOn: '!windows');
 
     test('--source takes exactly one dataset', () async {
       writeLockfile('flags', 'a.json');

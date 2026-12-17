@@ -258,6 +258,8 @@ void main() {
     });
   });
 
+  // The Windows CI image's git (2.26) predates `git init -b` and
+  // `git fetch --stdin`, which these need.
   group('GitBackend', () {
     late Directory directory;
     late GitBackend backend;
@@ -434,8 +436,10 @@ void main() {
         before,
       );
     });
-  });
+  }, testOn: '!windows');
 
+  // The Windows CI image's git (2.26) predates `git init -b` and
+  // `git fetch --stdin`, which these need.
   group('GitBackend.writeFiles', () {
     late Directory directory;
     late String store;
@@ -592,7 +596,7 @@ void main() {
         throwsA(isA<BackendException>()),
       );
     });
-  });
+  }, testOn: '!windows');
 
   group('RetryingBackend', () {
     late _MockBackend inner;
