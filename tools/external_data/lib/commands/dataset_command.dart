@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
-import 'package:git/git.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -177,6 +176,10 @@ abstract base class DatasetCommand extends Command<int> {
   ///
   /// Fetching replaces the dest's content, so it must be git-ignored, and
   /// hold no tracked file, which an ignore rule wouldn't stop git from seeing.
+  ///
+  /// It runs git without a shell, unlike `GitDir.runCommand`, so that on
+  /// Windows the dest reaches git as one argument that `cmd.exe` can't
+  /// interpret.
   Future<String?> destError(Lockfile lockfile) async {
     final dest = lockfile.dest;
     final destFolder = Directory(lockfile.destIn(root).path.toLowerCase());
@@ -186,26 +189,16 @@ abstract base class DatasetCommand extends Command<int> {
     if (destFolder.overlaps(toolFolder)) {
       return '$dest overlaps $toolDirectory, where the tool keeps its cache';
     }
-    if (!await GitDir.isGitDir(root.path)) {
-      return 'Couldn\'t check $dest: ${root.path} isn\'t a git repository';
-    }
-    final git = await GitDir.fromExisting(root.path);
-    final tracked = await git.runCommand([
-      'ls-files',
-      '--',
-      dest,
-    ], throwOnError: false);
+    Future<ProcessResult> git(List<String> arguments) =>
+        Process.run('git', arguments, workingDirectory: root.path);
+    final tracked = await git(['ls-files', '--', dest]);
     if (tracked.exitCode != 0) {
       return 'Couldn\'t list the tracked files in $dest: ${tracked.stderr}';
     }
     if ('${tracked.stdout}'.trim().isNotEmpty) {
       return '$dest holds tracked files: remove them with `git rm --cached -r $dest`';
     }
-    final ignored = await git.runCommand([
-      'check-ignore',
-      '-q',
-      '$dest/',
-    ], throwOnError: false);
+    final ignored = await git(['check-ignore', '-q', '$dest/']);
     if (ignored.exitCode == 1) {
       return '$dest must be git-ignored: add it to a .gitignore';
     }

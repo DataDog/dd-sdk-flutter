@@ -180,10 +180,7 @@ void main() {
     test('reports git failures outside a repository', () async {
       Directory(p.join(root.path, '.git')).deleteSync(recursive: true);
 
-      expect(
-        await destError(lockfileWith({})),
-        contains('isn\'t a git repository'),
-      );
+      expect(await destError(lockfileWith({})), startsWith('Couldn\'t list'));
     });
   });
 }
