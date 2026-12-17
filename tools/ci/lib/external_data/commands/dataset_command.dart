@@ -5,7 +5,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
+import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
@@ -140,11 +142,17 @@ final class LockfileChange {
 /// A command over the datasets that `external_data/*.lock.json` pins, which
 /// share the cache in [root] and the way their dests are checked and filled.
 abstract base class DatasetCommand extends Command<int> {
-  DatasetCommand(this.root, this.out) : cache = BlobCache.inRepository(root);
+  DatasetCommand(this.root, this.logger) : cache = BlobCache.inRepository(root);
 
   final Directory root;
-  final StringSink out;
+  final Logger logger;
   final BlobCache cache;
+
+  /// The parsed arguments, which the runner sets before calling [run].
+  ArgResults get arguments => switch (argResults) {
+    final results? => results,
+    null => throw StateError('$name ran without parsed arguments'),
+  };
 
   @override
   String get invocation => '${runner?.executableName} $name [<dataset>...]';
@@ -152,7 +160,7 @@ abstract base class DatasetCommand extends Command<int> {
   /// The lockfiles named by the arguments, or all of them if there are none.
   Map<String, Lockfile> selectedLockfiles() {
     final lockfiles = readLockfiles(root);
-    final names = argResults?.rest ?? const [];
+    final names = arguments.rest;
     if (names.isEmpty) return lockfiles;
     final unknown = names.where((name) => !lockfiles.containsKey(name));
     if (unknown.isNotEmpty) {

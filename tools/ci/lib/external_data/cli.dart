@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:logging/logging.dart';
 
 import 'backend.dart';
 import 'commands/fetch_command.dart';
@@ -12,7 +13,9 @@ import 'commands/publish_command.dart';
 import 'commands/update_command.dart';
 import 'commands/verify_command.dart';
 
-/// Runs `external_data` with [arguments], and returns the exit code.
+/// Runs `external_data` with [arguments], logging to [logger], and returns
+/// the exit code. `--verbose` lowers the root level to [Level.FINE], which
+/// logs the git commands and HTTP requests the backends make.
 ///
 /// [reader] downloads datasets, with the GitHub API when `GH_TOKEN` is set
 /// and git otherwise. [publisher] uploads producer files, with git and the
@@ -21,32 +24,37 @@ import 'commands/verify_command.dart';
 Future<int> runExternalData(
   List<String> arguments, {
   required Directory root,
+  required Logger logger,
   ExternalDataBackend? reader,
   ExternalDataBackend? publisher,
-  StringSink? out,
-  StringSink? err,
 }) async {
-  reader ??= backendFromEnvironment();
-  publisher ??= RetryingBackend(GitBackend());
-  out ??= stdout;
-  err ??= stderr;
+  reader ??= backendFromEnvironment(logger: logger);
+  publisher ??= RetryingBackend(GitBackend(logger: logger), logger: logger);
   final runner =
       CommandRunner<int>(
           'external_data',
           'Fetches, verifies, updates, and publishes the test data that '
               'external_data/*.lock.json pins outside this repository.',
         )
-        ..addCommand(FetchCommand(root, reader, out))
-        ..addCommand(VerifyCommand(root, out))
-        ..addCommand(UpdateCommand(root, reader, out))
-        ..addCommand(PublishCommand(root, publisher, out));
+        ..argParser.addFlag(
+          'verbose',
+          abbr: 'v',
+          negatable: false,
+          help: 'Logs the git commands and HTTP requests it makes.',
+        )
+        ..addCommand(FetchCommand(root, reader, logger))
+        ..addCommand(VerifyCommand(root, logger))
+        ..addCommand(UpdateCommand(root, reader, logger))
+        ..addCommand(PublishCommand(root, publisher, logger));
   try {
-    return await runner.run(arguments) ?? 0;
+    final results = runner.parse(arguments);
+    if (results.flag('verbose')) Logger.root.level = Level.FINE;
+    return await runner.runCommand(results) ?? 0;
   } on UsageException catch (e) {
-    err.writeln(e);
+    logger.severe(e);
     return 64;
   } on Exception catch (e) {
-    err.writeln(e);
+    logger.severe(e);
     return 1;
   }
 }

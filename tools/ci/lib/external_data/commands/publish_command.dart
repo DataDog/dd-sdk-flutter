@@ -12,7 +12,7 @@ import '../lockfile.dart';
 import 'dataset_command.dart';
 
 final class PublishCommand extends DatasetCommand {
-  PublishCommand(super.root, this.publisher, super.out) {
+  PublishCommand(super.root, this.publisher, super.logger) {
     argParser
       ..addOption(
         'from',
@@ -45,9 +45,9 @@ final class PublishCommand extends DatasetCommand {
 
   @override
   Future<int> run() async {
-    final from = argResults?.option('from');
+    final from = arguments.option('from');
     if (from == null) usageException('publish needs --from <dir>.');
-    if (argResults?.rest.length != 1) {
+    if (arguments.rest.length != 1) {
       usageException('publish takes exactly one dataset name.');
     }
     final MapEntry(key: name, value: lockfile) =
@@ -59,10 +59,11 @@ final class PublishCommand extends DatasetCommand {
       name,
       lockfile,
       from: Directory(from),
-      removeMissing: argResults?.flag('remove-missing') ?? false,
+      removeMissing: arguments.flag('remove-missing'),
     );
-    out.writeln(change.describe(name));
-    out.writeln('changed=${change.isChanged}');
+    logger
+      ..info(change.describe(name))
+      ..info('changed=${change.isChanged}');
     return 0;
   }
 

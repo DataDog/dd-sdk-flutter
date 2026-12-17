@@ -4,10 +4,17 @@
 
 import 'dart:io';
 
+import 'package:ci_helpers/cli_logging.dart';
 import 'package:ci_helpers/external_data/cli.dart';
+import 'package:logging/logging.dart';
 
 /// See `dart tools/ci/bin/external_data.dart --help`.
 Future<void> main(List<String> arguments) async {
   final root = File.fromUri(Platform.script).parent.parent.parent.parent;
-  exitCode = await runExternalData(arguments, root: root);
+  configureCliLogging();
+  exitCode = await runExternalData(
+    arguments,
+    root: root,
+    logger: Logger('external_data'),
+  );
 }

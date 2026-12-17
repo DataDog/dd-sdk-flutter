@@ -12,6 +12,7 @@ import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:ci_helpers/external_data/commands/dataset_command.dart';
 import 'package:ci_helpers/external_data/commands/publish_command.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -80,7 +81,7 @@ void main() {
     bool removeMissing = false,
   }) {
     lockfile.write(goldensLockfile()..createSync(recursive: true));
-    return PublishCommand(root, backend, StringBuffer()).publishProducer(
+    return PublishCommand(root, backend, Logger('test')).publishProducer(
       'goldens',
       lockfile,
       from: rendered,

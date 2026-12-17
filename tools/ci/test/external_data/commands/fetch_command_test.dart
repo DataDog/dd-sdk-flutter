@@ -12,6 +12,7 @@ import 'package:ci_helpers/external_data/commands/dataset_command.dart';
 import 'package:ci_helpers/external_data/commands/fetch_command.dart';
 import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -80,7 +81,7 @@ void main() {
   Future<FetchResult> fetch(Lockfile lockfile) => FetchCommand(
     root,
     backend,
-    StringBuffer(),
+    Logger('test'),
   ).fetchDataset('dataset', lockfile, backend);
 
   setUpAll(() => registerFallbackValue(<String>{}));

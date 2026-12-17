@@ -9,6 +9,7 @@ import 'package:ci_helpers/external_data/blob_cache.dart';
 import 'package:ci_helpers/external_data/lockfile.dart';
 import 'package:ci_helpers/external_data/commands/dataset_command.dart';
 import 'package:ci_helpers/external_data/commands/verify_command.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -30,9 +31,9 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   Future<VerifyResult> verifyDest(Lockfile lockfile) =>
-      VerifyCommand(root, StringBuffer()).verifyDest(lockfile);
+      VerifyCommand(root, Logger('test')).verifyDest(lockfile);
   Future<String?> destError(Lockfile lockfile) =>
-      VerifyCommand(root, StringBuffer()).destError(lockfile);
+      VerifyCommand(root, Logger('test')).destError(lockfile);
 
   File destFile(String path) => File(p.join(root.path, dest, path));
 

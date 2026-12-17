@@ -2,6 +2,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-Present Datadog, Inc.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import 'package:ci_helpers/external_data/backend.dart';
 import 'package:ci_helpers/external_data/blob_cache.dart';
 import 'package:ci_helpers/external_data/cli.dart';
 import 'package:ci_helpers/external_data/lockfile.dart';
+import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -19,16 +21,29 @@ class _MockBackend extends Mock implements ExternalDataBackend {}
 void main() {
   late Directory root;
   late _MockBackend backend;
-  late StringBuffer out;
-  late StringBuffer err;
+  final logger = Logger('external_data_test');
+  late List<LogRecord> records;
+  late StreamSubscription<LogRecord> subscription;
+
+  /// What the tool printed to stdout, one record per line.
+  String out() => [
+    for (final record in records)
+      if (record.level < Level.WARNING) '${record.message}\n',
+  ].join();
+
+  /// What the tool printed to stderr, one record per line.
+  String err() => [
+    for (final record in records)
+      if (record.level >= Level.WARNING) '${record.message}\n',
+  ].join();
 
   setUpAll(() => registerFallbackValue(<String>{}));
 
   setUp(() async {
     root = Directory.systemTemp.createTempSync('external_data_cli_');
     backend = _MockBackend();
-    out = StringBuffer();
-    err = StringBuffer();
+    records = [];
+    subscription = logger.onRecord.listen(records.add);
     await Process.run('git', ['init', '-q'], workingDirectory: root.path);
     File(p.join(root.path, '.gitignore')).writeAsStringSync('data/\n');
     when(() => backend.readFiles(any(), any(), any())).thenAnswer((i) async {
@@ -39,7 +54,11 @@ void main() {
       };
     });
   });
-  tearDown(() => root.deleteSync(recursive: true));
+  tearDown(() async {
+    await subscription.cancel();
+    Logger.root.level = Level.INFO;
+    root.deleteSync(recursive: true);
+  });
 
   void writeLockfile(String name, String file) {
     Lockfile(
@@ -67,10 +86,9 @@ void main() {
   Future<int> run(List<String> arguments) => runExternalData(
     arguments,
     root: root,
+    logger: logger,
     reader: backend,
     publisher: backend,
-    out: out,
-    err: err,
   );
 
   test('fetches every dataset, then verifies them', () async {
@@ -78,12 +96,18 @@ void main() {
     writeLockfile('goldens', 'b.png');
 
     expect(await run(['fetch']), 0);
-    expect(out.toString(), contains('flags: copied 1 file(s)'));
-    expect(out.toString(), contains('goldens: copied 1 file(s)'));
+    expect(out(), contains('flags: copied 1 file(s)'));
+    expect(out(), contains('goldens: copied 1 file(s)'));
 
-    out.clear();
+    records.clear();
     expect(await run(['verify']), 0);
-    expect(out.toString(), 'flags: up to date\ngoldens: up to date\n');
+    expect(out(), 'flags: up to date\ngoldens: up to date\n');
+  });
+
+  test('--verbose logs at the fine level', () async {
+    expect(await run(['--verbose', 'verify']), 0);
+
+    expect(Logger.root.level, Level.FINE);
   });
 
   test('fetches only the named datasets', () async {
@@ -92,8 +116,8 @@ void main() {
 
     expect(await run(['fetch', 'goldens']), 0);
 
-    expect(out.toString(), startsWith('goldens:'));
-    expect(out.toString(), isNot(contains('flags')));
+    expect(out(), startsWith('goldens:'));
+    expect(out(), isNot(contains('flags')));
   });
 
   test('verify fails on a stale dataset, offline', () async {
@@ -101,7 +125,7 @@ void main() {
 
     expect(await run(['verify']), 1);
 
-    expect(out.toString(), contains('a.json (missing)'));
+    expect(err(), contains('a.json (missing)'));
     verifyNever(() => backend.readFiles(any(), any(), any()));
   });
 
@@ -111,7 +135,7 @@ void main() {
 
     expect(await run(['verify']), 1);
 
-    expect(out.toString(), contains('must be git-ignored'));
+    expect(err(), contains('must be git-ignored'));
   });
 
   test('rejects an unknown dataset as a usage error', () async {
@@ -119,7 +143,7 @@ void main() {
 
     expect(await run(['fetch', 'nope']), 64);
 
-    expect(err.toString(), contains('Unknown dataset(s): nope. Known: flags.'));
+    expect(err(), contains('Unknown dataset(s): nope. Known: flags.'));
   });
 
   test('reports a failed fetch', () async {
@@ -130,7 +154,7 @@ void main() {
 
     expect(await run(['fetch']), 1);
 
-    expect(err.toString(), contains('network down'));
+    expect(err(), contains('network down'));
   });
 
   test('reports an invalid lockfile', () async {
@@ -140,14 +164,14 @@ void main() {
 
     expect(await run(['verify']), 1);
 
-    expect(err.toString(), contains('bad.lock.json'));
+    expect(err(), contains('bad.lock.json'));
   });
 
   test('does nothing without lockfiles', () async {
     expect(await run(['fetch']), 0);
     expect(await run(['verify']), 0);
 
-    expect(out.toString(), isEmpty);
+    expect(out(), isEmpty);
   });
 
   group('update', () {
@@ -172,8 +196,8 @@ void main() {
 
       expect(await run(['update']), 0);
 
-      expect(out.toString(), contains('flags: ccccccc -> ddddddd'));
-      expect(out.toString(), endsWith('changed=true\n'));
+      expect(out(), contains('flags: ccccccc -> ddddddd'));
+      expect(out(), endsWith('changed=true\n'));
       expect(Lockfile.read(lockfileOf(root, 'flags')).commit, newCommit);
       verify(() => backend.readDirectory(any(), any(), any())).called(1);
     });
@@ -184,7 +208,7 @@ void main() {
 
       expect(await run(['update']), 0);
 
-      expect(out.toString(), endsWith('changed=false\n'));
+      expect(out(), endsWith('changed=false\n'));
     });
 
     test('passes --ref', () async {
@@ -217,7 +241,7 @@ void main() {
       expect(lockfile.files, {
         'a.json': sha256OfBytes(utf8.encode('unpushed')),
       });
-      expect(out.toString(), contains('Warning: $head comes from'));
+      expect(err(), contains('Warning: $head comes from'));
       verifyNever(() => backend.readDirectory(any(), any(), any()));
     });
 
@@ -227,10 +251,7 @@ void main() {
 
       expect(await run(['update', '--source', root.path]), 64);
 
-      expect(
-        err.toString(),
-        contains('--source takes exactly one dataset name'),
-      );
+      expect(err(), contains('--source takes exactly one dataset name'));
     });
 
     test('rejects a named producer as a usage error', () async {
@@ -238,10 +259,7 @@ void main() {
 
       expect(await run(['update', 'goldens']), 64);
 
-      expect(
-        err.toString(),
-        contains('goldens: producers are updated with `publish`'),
-      );
+      expect(err(), contains('goldens: producers are updated with `publish`'));
     });
   });
 
@@ -268,8 +286,8 @@ void main() {
 
       expect(await run(['publish', 'goldens', '--from', rendered.path]), 0);
 
-      expect(out.toString(), contains('goldens: uploaded 1 new file(s)'));
-      expect(out.toString(), endsWith('changed=true\n'));
+      expect(out(), contains('goldens: uploaded 1 new file(s)'));
+      expect(out(), endsWith('changed=true\n'));
       expect(Lockfile.read(lockfileOf(root, 'goldens')).files.keys, ['a.png']);
     });
 
@@ -286,7 +304,7 @@ void main() {
 
         expect(await run(arguments), 64);
 
-        expect(err.toString(), contains(message));
+        expect(err(), contains(message));
       });
     }
 
@@ -296,7 +314,7 @@ void main() {
       expect(await run(['publish', 'flags', '--from', rendered.path]), 64);
 
       expect(
-        err.toString(),
+        err(),
         contains('flags is a consumer: it is updated with `update`'),
       );
     });

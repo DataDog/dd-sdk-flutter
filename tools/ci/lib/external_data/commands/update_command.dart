@@ -12,7 +12,7 @@ import '../lockfile.dart';
 import 'dataset_command.dart';
 
 final class UpdateCommand extends DatasetCommand {
-  UpdateCommand(super.root, this.reader, super.out) {
+  UpdateCommand(super.root, this.reader, super.logger) {
     argParser
       ..addOption(
         'ref',
@@ -43,9 +43,9 @@ final class UpdateCommand extends DatasetCommand {
 
   @override
   Future<int> run() async {
-    final source = argResults?.option('source');
-    final ref = argResults?.option('ref');
-    final names = argResults?.rest ?? const [];
+    final source = arguments.option('source');
+    final ref = arguments.option('ref');
+    final names = arguments.rest;
     if (source != null && names.length != 1) {
       usageException('--source takes exactly one dataset name.');
     }
@@ -68,9 +68,9 @@ final class UpdateCommand extends DatasetCommand {
         ref: ref,
         source: source,
       );
-      out.writeln(change.describe(name));
+      logger.info(change.describe(name));
       if (source != null && change.isChanged) {
-        out.writeln(
+        logger.warning(
           'Warning: ${change.current.commit} comes from $source. Push it to '
           '${lockfile.repo} before committing this lockfile, or nobody else '
           'can fetch it.',
@@ -78,7 +78,7 @@ final class UpdateCommand extends DatasetCommand {
       }
       changed |= change.isChanged;
     }
-    out.writeln('changed=$changed');
+    logger.info('changed=$changed');
     return 0;
   }
 
@@ -96,7 +96,10 @@ final class UpdateCommand extends DatasetCommand {
   }) async {
     final backend = source == null
         ? reader
-        : GitBackend(urlFor: (_) => Directory(source).absolute.path);
+        : GitBackend(
+            urlFor: (_) => Directory(source).absolute.path,
+            logger: logger,
+          );
     final resolvedRef =
         ref ?? (source == null ? lockfile.branch : null) ?? 'HEAD';
     final (:commit, files: snapshot) = await backend.readDirectory(

@@ -5,7 +5,7 @@
 import 'dataset_command.dart';
 
 final class VerifyCommand extends DatasetCommand {
-  VerifyCommand(super.root, super.out);
+  VerifyCommand(super.root, super.logger);
 
   @override
   String get name => 'verify';
@@ -20,15 +20,15 @@ final class VerifyCommand extends DatasetCommand {
     for (final MapEntry(key: name, value: lockfile)
         in selectedLockfiles().entries) {
       if (await destError(lockfile) case final error?) {
-        out.writeln('$name: $error');
+        logger.warning('$name: $error');
         exitCode = 1;
         continue;
       }
       final result = await verifyDest(lockfile);
       if (result.isUpToDate) {
-        out.writeln('$name: up to date');
+        logger.info('$name: up to date');
       } else {
-        out.writeln(result.describe(name));
+        logger.warning(result.describe(name));
         exitCode = 1;
       }
     }

@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:ci_helpers/external_data/backend.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:tar/tar.dart';
@@ -559,6 +560,7 @@ void main() {
   group('RetryingBackend', () {
     late _MockBackend inner;
     late List<Duration> sleeps;
+    late List<LogRecord> warnings;
     late RetryingBackend backend;
     final result = {
       'a': Uint8List.fromList([1]),
@@ -567,7 +569,17 @@ void main() {
     setUp(() {
       inner = _MockBackend();
       sleeps = [];
-      backend = RetryingBackend(inner, sleep: (d) async => sleeps.add(d));
+      warnings = [];
+      final logger = Logger('retrying_test');
+      final subscription = logger.onRecord
+          .where((record) => record.level == Level.WARNING)
+          .listen(warnings.add);
+      addTearDown(subscription.cancel);
+      backend = RetryingBackend(
+        inner,
+        sleep: (d) async => sleeps.add(d),
+        logger: logger,
+      );
     });
 
     test('returns the first success', () async {
@@ -581,6 +593,10 @@ void main() {
       expect(await backend.readFiles(repo, 'snapshots', {'a'}), result);
       expect(calls, 3);
       expect(sleeps, [const Duration(seconds: 2), const Duration(seconds: 2)]);
+      expect(warnings.map((record) => record.message), [
+        contains('attempt 1/3'),
+        contains('attempt 2/3'),
+      ]);
     });
 
     test('gives up after 3 attempts', () async {

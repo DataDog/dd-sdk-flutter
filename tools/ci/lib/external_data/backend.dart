@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:tar/tar.dart';
 
@@ -55,12 +56,15 @@ abstract interface class ExternalDataBackend {
 /// Picks the backend for this environment: the GitHub API when `GH_TOKEN` is
 /// set, as on CI, whose git mirror doesn't serve private repositories, and
 /// git with the developer's own credentials otherwise.
-ExternalDataBackend backendFromEnvironment({Map<String, String>? environment}) {
+ExternalDataBackend backendFromEnvironment({
+  Map<String, String>? environment,
+  Logger? logger,
+}) {
   final token = (environment ?? Platform.environment)['GH_TOKEN'];
   final backend = token != null && token.isNotEmpty
-      ? GitHubTarballBackend(token: token)
-      : GitBackend();
-  return RetryingBackend(backend);
+      ? GitHubTarballBackend(token: token, logger: logger)
+      : GitBackend(logger: logger);
+  return RetryingBackend(backend, logger: logger);
 }
 
 extension on String {
@@ -78,10 +82,15 @@ final class GitHubTarballBackend implements ExternalDataBackend {
     required this.token,
     http.Client? client,
     this.timeout = const Duration(minutes: 5),
-  }) : _client = client ?? http.Client();
+    Logger? logger,
+  }) : _client = client ?? http.Client(),
+       logger = logger ?? Logger('external_data');
 
   final String token;
   final Duration timeout;
+
+  /// Logs each request at [Level.FINE].
+  final Logger logger;
   final http.Client _client;
 
   Map<String, String> get _headers => {
@@ -152,6 +161,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
       Uri.https('api.github.com', '/repos/$repo/commits/$ref'),
       abortTrigger: abort,
     )..headers.addAll({..._headers, 'Accept': 'application/vnd.github.sha'});
+    logger.fine('GET ${request.url}');
     final response = await http.Response.fromStream(
       await _client.send(request),
     );
@@ -175,6 +185,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
       Uri.https('api.github.com', '/repos/$repo/tarball/$ref'),
       abortTrigger: abort,
     )..headers.addAll({..._headers, 'Accept': 'application/vnd.github+json'});
+    logger.fine('GET ${request.url}');
     final response = await _client.send(request);
     if (response.statusCode != 200) {
       final body = await response.stream.bytesToString();
@@ -215,7 +226,9 @@ final class GitBackend implements ExternalDataBackend {
     this.signCommits = true,
     this.environment = const {},
     this.timeout = const Duration(minutes: 5),
-  }) : _urlFor = urlFor ?? ((repo) => 'git@github.com:$repo.git');
+    Logger? logger,
+  }) : _urlFor = urlFor ?? ((repo) => 'git@github.com:$repo.git'),
+       logger = logger ?? Logger('external_data');
 
   final String Function(String repo) _urlFor;
 
@@ -226,6 +239,9 @@ final class GitBackend implements ExternalDataBackend {
   /// Added to the environment of every git command.
   final Map<String, String> environment;
   final Duration timeout;
+
+  /// Logs each git command at [Level.FINE].
+  final Logger logger;
 
   @override
   Future<Map<String, Uint8List>> readFiles(
@@ -411,6 +427,7 @@ final class GitBackend implements ExternalDataBackend {
     List<String> arguments, {
     String? stdin,
   }) async {
+    logger.fine('git ${arguments.join(' ')}');
     final process = await Process.start(
       'git',
       arguments,
@@ -476,12 +493,17 @@ final class RetryingBackend implements ExternalDataBackend {
     this.attempts = 3,
     this.delay = const Duration(seconds: 2),
     Future<void> Function(Duration)? sleep,
+    Logger? logger,
   }) : assert(attempts > 0),
-       _sleep = sleep ?? Future.delayed;
+       _sleep = sleep ?? Future.delayed,
+       logger = logger ?? Logger('external_data');
 
   final ExternalDataBackend backend;
   final int attempts;
   final Duration delay;
+
+  /// Logs each failed attempt that is retried as a warning.
+  final Logger logger;
   final Future<void> Function(Duration) _sleep;
 
   @override
@@ -520,7 +542,7 @@ final class RetryingBackend implements ExternalDataBackend {
       } on Exception catch (e) {
         error = e;
         if (attempt < attempts) {
-          stderr.writeln(
+          logger.warning(
             'Reading $repo at $ref failed (attempt $attempt/$attempts), '
             'retrying in ${delay.inSeconds}s: $e',
           );
