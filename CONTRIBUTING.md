@@ -202,7 +202,8 @@ matches its lockfile.
 
 The `external_data` tool, `tools/ci/bin/external_data.dart`, takes the names of the
 datasets to work on. Without names, `fetch` and `verify` work on every dataset,
-and `update` on every consumer. Pass names and options to melos after `--`. Run
+and `update` on every consumer, while `publish` takes exactly one producer. Pass
+names and options to melos after `--`. Run
 `dart tools/ci/bin/external_data.dart help` for every command and option.
 
 #### Updating a dataset
@@ -227,7 +228,7 @@ A dataset is one of two kinds:
   them into a folder, then run:
 
   ```bash
-  melos external_data:update -- <name> --from <folder>
+  melos external_data:publish -- <name> --from <folder>
   ```
 
   This needs write access to the store repository over SSH, and signs the
@@ -235,8 +236,8 @@ A dataset is one of two kinds:
   lockfile, so that rendering only some files can't remove the others: pass
   `--remove-missing` to remove them on purpose.
 
-Either way, `update` rewrites the lockfile only if a file changed, and fills
-`dest` with the new files. Commit the lockfile with your change.
+Either way, `update` and `publish` rewrite the lockfile only if a file changed,
+and fill `dest` with the new files. Commit the lockfile with your change.
 
 #### Adding a dataset
 
@@ -257,8 +258,8 @@ Either way, `update` rewrites the lockfile only if a file changed, and fills
 
    For a producer, replace `commit` and `source` with the store's `branch` and
    the `prefix` folder to store the files in.
-1. Fill `files` with `melos external_data:update -- <name>`, adding `--from <folder>`
-   for a producer.
+1. Fill `files` with `melos external_data:update -- <name>` for a consumer, or
+   `melos external_data:publish -- <name> --from <folder>` for a producer.
 
 ## Reviews
 

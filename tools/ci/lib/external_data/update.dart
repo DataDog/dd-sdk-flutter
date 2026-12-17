@@ -97,7 +97,7 @@ Future<UpdateResult> updateConsumer(
   String? ref,
 }) async {
   if (lockfile.kind != DatasetKind.consumer) {
-    throw UpdateException('$name is a producer: update it with --from <dir>');
+    throw UpdateException('$name is a producer: publish it instead');
   }
   final resolvedRef = ref ?? lockfile.branch ?? 'HEAD';
   final (:commit, files: snapshot) = await backend.readDirectory(
@@ -134,7 +134,7 @@ Future<UpdateResult> updateConsumer(
 /// Fails if a file of the lockfile is missing from [from], unless
 /// [removeMissing], so that rendering only some files doesn't remove the
 /// others.
-Future<UpdateResult> updateProducer(
+Future<UpdateResult> publishProducer(
   String name,
   Lockfile lockfile, {
   required Directory root,
@@ -144,7 +144,7 @@ Future<UpdateResult> updateProducer(
   bool removeMissing = false,
 }) async {
   if (lockfile.kind != DatasetKind.producer) {
-    throw UpdateException('$name is a consumer: update it without --from');
+    throw UpdateException('$name is a consumer: update it instead');
   }
   // Checked before uploading, so the store gets no file that can't be used.
   if (await destError(root, lockfile) case final error?) {

@@ -222,7 +222,11 @@ scripts:
 
   external_data:update:
     run: dart $MELOS_ROOT_PATH/tools/ci/bin/external_data.dart update
-    description: Move consumer datasets to the latest upstream files, or upload a producer's files with --from.
+    description: Move consumer datasets to the latest upstream files.
+
+  external_data:publish:
+    run: dart $MELOS_ROOT_PATH/tools/ci/bin/external_data.dart publish
+    description: Upload a producer dataset's rendered files with --from, and pin them.
 
   golden_test:flutter:
     exec:

@@ -203,7 +203,7 @@ void main() {
     expect(update(producer), throwsA(isA<UpdateException>()));
   });
 
-  group('updateProducer', () {
+  group('publishProducer', () {
     const store = 'DataDog/dd-mobile-session-replay-snapshots';
     late Directory rendered;
 
@@ -253,7 +253,7 @@ void main() {
       bool removeMissing = false,
     }) {
       lockfile.write(goldensLockfile()..createSync(recursive: true));
-      return updateProducer(
+      return publishProducer(
         'goldens',
         lockfile,
         root: root,

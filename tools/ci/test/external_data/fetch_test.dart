@@ -204,7 +204,7 @@ void main() {
           'message',
           allOf(
             contains('cases/a.json isn\'t in DataDog/ffe-system-test-data'),
-            contains('melos external_data:update dataset'),
+            contains('melos external_data:update -- dataset'),
           ),
         ),
       ),

@@ -55,6 +55,15 @@ void main() {
     );
   }
 
+  void writeProducer() => Lockfile(
+    repo: 'DataDog/dd-mobile-session-replay-snapshots',
+    kind: DatasetKind.producer,
+    branch: 'snapshots',
+    prefix: 'flutter',
+    dest: 'data/goldens',
+    files: const {},
+  ).write(lockfileOf(root, 'goldens')..createSync(recursive: true));
+
   Future<int> run(List<String> arguments) => runExternalData(
     arguments,
     root: root,
@@ -156,15 +165,6 @@ void main() {
       );
     }
 
-    void writeProducer() => Lockfile(
-      repo: 'DataDog/dd-mobile-session-replay-snapshots',
-      kind: DatasetKind.producer,
-      branch: 'snapshots',
-      prefix: 'flutter',
-      dest: 'data/goldens',
-      files: const {},
-    ).write(lockfileOf(root, 'goldens')..createSync(recursive: true));
-
     test('updates every consumer and reports a change', () async {
       writeLockfile('flags', 'a.json');
       writeProducer();
@@ -233,77 +233,72 @@ void main() {
       );
     });
 
-    test('fails on a named producer', () async {
+    test('rejects a named producer as a usage error', () async {
       writeProducer();
 
-      expect(await run(['update', 'goldens']), 1);
+      expect(await run(['update', 'goldens']), 64);
 
-      expect(err.toString(), contains('goldens is a producer'));
+      expect(
+        err.toString(),
+        contains('goldens: producers are updated with `publish`'),
+      );
+    });
+  });
+
+  group('publish', () {
+    setUpAll(() => registerFallbackValue(<String, Uint8List>{}));
+
+    late Directory rendered;
+
+    setUp(() {
+      rendered = Directory(p.join(root.path, 'rendered'))..createSync();
+      File(p.join(rendered.path, 'a.png')).writeAsStringSync('a');
+      when(
+        () => backend.writeFiles(
+          any(),
+          any(),
+          any(),
+          message: any(named: 'message'),
+        ),
+      ).thenAnswer((_) async => 1);
     });
 
-    group('--from', () {
-      setUpAll(() => registerFallbackValue(<String, Uint8List>{}));
+    test('uploads a producer and reports a change', () async {
+      writeProducer();
 
-      late Directory rendered;
+      expect(await run(['publish', 'goldens', '--from', rendered.path]), 0);
 
-      setUp(() {
-        rendered = Directory(p.join(root.path, 'rendered'))..createSync();
-        File(p.join(rendered.path, 'a.png')).writeAsStringSync('a');
-        when(
-          () => backend.writeFiles(
-            any(),
-            any(),
-            any(),
-            message: any(named: 'message'),
-          ),
-        ).thenAnswer((_) async => 1);
-      });
+      expect(out.toString(), contains('goldens: uploaded 1 new file(s)'));
+      expect(out.toString(), endsWith('changed=true\n'));
+      expect(Lockfile.read(lockfileOf(root, 'goldens')).files.keys, ['a.png']);
+    });
 
-      test('uploads a producer and reports a change', () async {
+    for (final (name, arguments, message) in [
+      (
+        'exactly one dataset name',
+        ['publish', '--from', 'x'],
+        'publish takes exactly one dataset name',
+      ),
+      ('--from', ['publish', 'goldens'], 'publish needs --from <dir>'),
+    ]) {
+      test('needs $name', () async {
         writeProducer();
 
-        expect(await run(['update', 'goldens', '--from', rendered.path]), 0);
+        expect(await run(arguments), 64);
 
-        expect(out.toString(), contains('goldens: uploaded 1 new file(s)'));
-        expect(out.toString(), endsWith('changed=true\n'));
-        expect(Lockfile.read(lockfileOf(root, 'goldens')).files.keys, [
-          'a.png',
-        ]);
+        expect(err.toString(), contains(message));
       });
+    }
 
-      for (final (name, arguments, message) in [
-        (
-          'a dataset name',
-          ['update', '--from', 'x'],
-          '--from takes exactly one',
-        ),
-        (
-          'no --ref',
-          ['update', 'goldens', '--from', 'x', '--ref', 'main'],
-          '--from doesn\'t take --source or --ref',
-        ),
-        (
-          'to come with --remove-missing',
-          ['update', 'goldens', '--remove-missing'],
-          '--remove-missing takes --from',
-        ),
-      ]) {
-        test('needs $name', () async {
-          writeProducer();
+    test('rejects a consumer as a usage error', () async {
+      writeLockfile('flags', 'a.json');
 
-          expect(await run(arguments), 64);
+      expect(await run(['publish', 'flags', '--from', rendered.path]), 64);
 
-          expect(err.toString(), contains(message));
-        });
-      }
-
-      test('fails on a consumer', () async {
-        writeLockfile('flags', 'a.json');
-
-        expect(await run(['update', 'flags', '--from', rendered.path]), 1);
-
-        expect(err.toString(), contains('flags is a consumer'));
-      });
+      expect(
+        err.toString(),
+        contains('flags is a consumer: it is updated with `update`'),
+      );
     });
   });
 }

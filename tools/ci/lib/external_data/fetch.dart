@@ -130,10 +130,10 @@ Future<int> _download(
       throw FetchException(switch (lockfile.kind) {
         DatasetKind.consumer =>
           '$name: $remotePath isn\'t in $at. If it moved upstream, run '
-              '`melos external_data:update $name`.',
+              '`melos external_data:update -- $name`.',
         DatasetKind.producer =>
           '$name: $path ($hash) was never uploaded to $at. Whoever changed '
-              'it must run `melos external_data:update $name`.',
+              'it must run `melos external_data:publish -- $name --from <dir>`.',
       });
     }
     try {
