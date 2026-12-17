@@ -67,15 +67,6 @@ ExternalDataBackend backendFromEnvironment({
   return RetryingBackend(backend, logger: logger);
 }
 
-extension on String {
-  /// This path relative to [directory], or null if it isn't under it.
-  String? relativeTo(String directory) => directory.isEmpty
-      ? this
-      : startsWith('$directory/')
-      ? substring(directory.length + 1)
-      : null;
-}
-
 /// Downloads [ref]'s tarball with the GitHub API.
 final class GitHubTarballBackend implements ExternalDataBackend {
   GitHubTarballBackend({
@@ -114,13 +105,14 @@ final class GitHubTarballBackend implements ExternalDataBackend {
     final (:commit, :files) = await _read(
       repo,
       ref,
-      (path) => path.relativeTo(directory) != null,
+      (path) => directory.isEmpty || p.posix.isWithin(directory, path),
     );
     return (
       commit: commit,
       files: {
         for (final MapEntry(key: path, value: bytes) in files.entries)
-          ?path.relativeTo(directory): bytes,
+          directory.isEmpty ? path : p.posix.relative(path, from: directory):
+              bytes,
       },
     );
   }
@@ -259,13 +251,14 @@ final class GitBackend implements ExternalDataBackend {
     final (:commit, :files) = await _read(
       repo,
       ref,
-      (path) => path.relativeTo(directory) != null,
+      (path) => directory.isEmpty || p.posix.isWithin(directory, path),
     );
     return (
       commit: commit,
       files: {
         for (final MapEntry(key: path, value: bytes) in files.entries)
-          ?path.relativeTo(directory): bytes,
+          directory.isEmpty ? path : p.posix.relative(path, from: directory):
+              bytes,
       },
     );
   }

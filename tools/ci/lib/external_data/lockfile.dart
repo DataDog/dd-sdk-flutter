@@ -36,7 +36,11 @@ final class LockfileException implements Exception {
 /// against its sha256 in [files]. Committing [files] makes PR diffs show
 /// which files changed, and lets `external_data verify` run offline.
 @immutable
-@JsonSerializable(disallowUnrecognizedKeys: true, includeIfNull: false)
+@JsonSerializable(
+  checked: true,
+  disallowUnrecognizedKeys: true,
+  includeIfNull: false,
+)
 final class Lockfile {
   Lockfile({
     required this.repo,
@@ -54,28 +58,30 @@ final class Lockfile {
 
   /// Parses and validates a lockfile.
   ///
-  /// Throws a [LockfileException] if [source] isn't a valid lockfile.
+  /// Throws a [LockfileException], which names the file at [path], if
+  /// [source] isn't a valid lockfile.
   factory Lockfile.parse(String source, {String? path}) {
-    final Lockfile lockfile;
+    final Object? json;
     try {
-      final json = jsonDecode(source);
-      if (json is! Map<String, dynamic>) {
-        throw LockfileException(path, 'expected a JSON object');
-      }
-      lockfile = Lockfile.fromJson(json);
-    } on LockfileException {
-      rethrow;
+      json = jsonDecode(source);
     } on FormatException catch (e) {
       throw LockfileException(path, 'not valid JSON: ${e.message}');
-    } on BadKeyException catch (e) {
-      throw LockfileException(path, e.message);
-    } on ArgumentError catch (e) {
-      throw LockfileException(path, '${e.message}');
-    } on TypeError catch (e) {
-      throw LockfileException(path, 'unexpected value type: $e');
     }
-    final error = lockfile.validate();
-    if (error != null) throw LockfileException(path, error);
+    if (json is! Map<String, dynamic>) {
+      throw LockfileException(path, 'expected a JSON object');
+    }
+    final Lockfile lockfile;
+    try {
+      lockfile = Lockfile.fromJson(json);
+    } on CheckedFromJsonException catch (e) {
+      throw LockfileException(path, switch (e.key) {
+        final key? => '"$key": ${e.message}',
+        null => '${e.message}',
+      });
+    }
+    if (lockfile.validate() case final error?) {
+      throw LockfileException(path, error);
+    }
     return lockfile;
   }
 
@@ -110,6 +116,10 @@ final class Lockfile {
   /// are copied to.
   @JsonKey(required: true)
   final String dest;
+
+  /// The [dest] folder of the repository at [root].
+  Directory destIn(Directory root) =>
+      Directory(p.joinAll([root.path, ...p.posix.split(dest)]));
 
   /// The sha256 of each file, by its path relative to [dest] (and, for
   /// consumers, to [source]). Sorted by path.
@@ -152,27 +162,31 @@ final class Lockfile {
 
   String? validate() {
     final Lockfile(:commit, :source, :prefix, :branch) = this;
-    if (!_repoPattern.hasMatch(repo)) {
+    if (repo.split('/').length != 2 || validatePath(repo) != null) {
       return '"repo" must be "owner/name", got "$repo"';
     }
-    if (dest.pathError case final error?) return '"dest" $error';
+    if (validatePath(dest) case final problem?) {
+      return '"dest" ${problem.message}';
+    }
     for (final MapEntry(key: path, value: hash) in files.entries) {
-      if (path.pathError case final error?) {
-        return '"files" path "$path" $error';
+      if (validatePath(path) case final problem?) {
+        return '"files" path "$path" ${problem.message}';
       }
-      if (!_sha256Pattern.hasMatch(hash)) {
+      if (!isLowercaseHex(hash, length: 64)) {
         return '"files" hash of "$path" must be a lowercase sha256, got "$hash"';
       }
     }
     switch (kind) {
       case DatasetKind.consumer:
-        if (commit == null || !_commitPattern.hasMatch(commit)) {
+        if (commit == null || !isLowercaseHex(commit, length: 40)) {
           return 'consumers need a 40-character lowercase "commit"';
         }
         if (source == null) return 'consumers need a "source"';
         // An empty source is the repository's root.
         if (source.isNotEmpty) {
-          if (source.pathError case final error?) return '"source" $error';
+          if (validatePath(source) case final problem?) {
+            return '"source" ${problem.message}';
+          }
         }
         if (prefix != null) return 'only producers have a "prefix"';
       case DatasetKind.producer:
@@ -182,37 +196,57 @@ final class Lockfile {
         }
         if (source != null) return 'only consumers have a "source"';
         if (branch == null) return 'producers need the store\'s "branch"';
-        if (prefix == null || prefix.pathError != null) {
+        if (prefix == null || validatePath(prefix) != null) {
           return 'producers need a "prefix" folder in the store';
         }
     }
     if (branch != null && branch.isEmpty) return '"branch" can\'t be empty';
     return null;
   }
-
-  static final _repoPattern = RegExp(r'^[\w.-]+/[\w.-]+$');
-  static final _commitPattern = RegExp(r'^[0-9a-f]{40}$');
-  static final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 }
 
-extension on String {
-  /// Why this isn't a relative, normalized POSIX path, or null.
-  String? get pathError {
-    if (isEmpty) return 'can\'t be empty';
-    if (contains(r'\')) return 'must use "/" separators';
-    if (startsWith('/')) return 'must be relative';
-    if (split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
-      return 'must be normalized, without empty, "." or ".." segments';
-    }
-    return null;
+/// Why a lockfile path isn't a relative, normalized POSIX path.
+enum PathProblem {
+  empty('can\'t be empty'),
+  backslash('must use "/" separators'),
+  absolute('must be relative'),
+  notNormalized('must be normalized, without empty, "." or ".." segments');
+
+  const PathProblem(this.message);
+
+  final String message;
+}
+
+/// What makes [path] unusable as a lockfile path, or null if it's a relative,
+/// normalized POSIX path.
+PathProblem? validatePath(String path) {
+  if (path.isEmpty) return PathProblem.empty;
+  if (path.contains(r'\')) return PathProblem.backslash;
+  if (path.startsWith('/')) return PathProblem.absolute;
+  if (path.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
+    return PathProblem.notNormalized;
   }
+  return null;
 }
 
-extension PathOverlap on String {
-  bool overlaps(String other) =>
-      this == other ||
-      p.posix.isWithin(this, other) ||
-      p.posix.isWithin(other, this);
+/// Whether [value] is [length] lowercase hexadecimal digits, as git commits
+/// and sha256 hashes are written.
+bool isLowercaseHex(String value, {required int length}) =>
+    value.length == length &&
+    value.codeUnits.every(
+      (c) => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66),
+    );
+
+extension DirectoryOverlap on Directory {
+  /// Whether this and [other] are the same folder, or one is inside the
+  /// other.
+  bool overlaps(Directory other) {
+    final path = p.normalize(absolute.path);
+    final otherPath = p.normalize(other.absolute.path);
+    return p.equals(path, otherPath) ||
+        p.isWithin(path, otherPath) ||
+        p.isWithin(otherPath, path);
+  }
 }
 
 /// The lockfile of the dataset [name]: `<root>/external_data/<name>.lock.json`.
@@ -231,7 +265,7 @@ SplayTreeMap<String, Lockfile> readLockfiles(Directory root) {
     if (entity is! File || !name.endsWith(lockfileExtension)) continue;
     final lockfile = Lockfile.read(entity);
     for (final MapEntry(key: dataset, value: other) in lockfiles.entries) {
-      if (lockfile.dest.overlaps(other.dest)) {
+      if (lockfile.destIn(root).overlaps(other.destIn(root))) {
         throw LockfileException(
           entity.path,
           '"dest" "${lockfile.dest}" overlaps the dest of $dataset, '

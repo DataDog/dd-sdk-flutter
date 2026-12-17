@@ -95,7 +95,7 @@ void main() {
           ...consumer,
           'files': {'a.json': 1},
         },
-        'unexpected value type',
+        '"files"',
       ),
       (
         'a repo without owner',
@@ -177,6 +177,12 @@ void main() {
         '"prefix"',
       ),
       ('an empty branch', {...consumer, 'branch': ''}, '"branch"'),
+      (
+        'a repo with three segments',
+        {...consumer, 'repo': 'DataDog/ffe/x'},
+        '"repo"',
+      ),
+      ('a repo with an empty owner', {...consumer, 'repo': '/ffe'}, '"repo"'),
     ]) {
       test('rejects $name', () {
         expect(() => parse(json), throwsInvalid(message));
@@ -273,6 +279,49 @@ void main() {
     test('rejects files not in the lockfile', () {
       expect(() => parse(producer).remotePath('x.png'), throwsArgumentError);
     });
+  });
+
+  group('validatePath', () {
+    for (final (path, problem) in [
+      ('cases/a.json', null),
+      ('', PathProblem.empty),
+      (r'cases\a.json', PathProblem.backslash),
+      ('/tmp/a.json', PathProblem.absolute),
+      ('cases//a.json', PathProblem.notNormalized),
+      ('cases/./a.json', PathProblem.notNormalized),
+      ('../a.json', PathProblem.notNormalized),
+    ]) {
+      test('returns $problem for "$path"', () {
+        expect(validatePath(path), problem);
+      });
+    }
+  });
+
+  group('isLowercaseHex', () {
+    for (final (value, expected) in [
+      ('0123456789abcdef', true),
+      ('0123456789ABCDEF', false),
+      ('0123456789abcdeg', false),
+      ('0123456789abcde', false),
+    ]) {
+      test('is $expected for "$value" at length 16', () {
+        expect(isLowercaseHex(value, length: 16), expected);
+      });
+    }
+  });
+
+  group('DirectoryOverlap', () {
+    for (final (first, second, expected) in [
+      ('/repo/data', '/repo/data', true),
+      ('/repo/data', '/repo/data/nested', true),
+      ('/repo/data/nested', '/repo/data', true),
+      ('/repo/data', '/repo/data2', false),
+      ('/repo/data', '/repo/other', false),
+    ]) {
+      test('is $expected for $first and $second', () {
+        expect(Directory(first).overlaps(Directory(second)), expected);
+      });
+    }
   });
 
   group('readLockfiles', () {

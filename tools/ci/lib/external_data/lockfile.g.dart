@@ -6,7 +6,9 @@ part of 'lockfile.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-Lockfile _$LockfileFromJson(Map<String, dynamic> json) {
+Lockfile _$LockfileFromJson(
+  Map<String, dynamic> json,
+) => $checkedCreate('Lockfile', json, ($checkedConvert) {
   $checkKeys(
     json,
     allowedKeys: const [
@@ -21,17 +23,18 @@ Lockfile _$LockfileFromJson(Map<String, dynamic> json) {
     ],
     requiredKeys: const ['repo', 'kind', 'dest', 'files'],
   );
-  return Lockfile(
-    repo: json['repo'] as String,
-    kind: $enumDecode(_$DatasetKindEnumMap, json['kind']),
-    branch: json['branch'] as String?,
-    commit: json['commit'] as String?,
-    source: json['source'] as String?,
-    prefix: json['prefix'] as String?,
-    dest: json['dest'] as String,
-    files: Map<String, String>.from(json['files'] as Map),
+  final val = Lockfile(
+    repo: $checkedConvert('repo', (v) => v as String),
+    kind: $checkedConvert('kind', (v) => $enumDecode(_$DatasetKindEnumMap, v)),
+    branch: $checkedConvert('branch', (v) => v as String?),
+    commit: $checkedConvert('commit', (v) => v as String?),
+    source: $checkedConvert('source', (v) => v as String?),
+    prefix: $checkedConvert('prefix', (v) => v as String?),
+    dest: $checkedConvert('dest', (v) => v as String),
+    files: $checkedConvert('files', (v) => Map<String, String>.from(v as Map)),
   );
-}
+  return val;
+});
 
 Map<String, dynamic> _$LockfileToJson(Lockfile instance) => <String, dynamic>{
   'repo': instance.repo,

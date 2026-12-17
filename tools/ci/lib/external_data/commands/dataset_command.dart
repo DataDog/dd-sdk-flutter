@@ -178,7 +178,11 @@ abstract base class DatasetCommand extends Command<int> {
   /// hold no tracked file, which an ignore rule wouldn't stop git from seeing.
   Future<String?> destError(Lockfile lockfile) async {
     final dest = lockfile.dest;
-    if (dest.toLowerCase().overlaps(toolDirectory.toLowerCase())) {
+    final destFolder = Directory(lockfile.destIn(root).path.toLowerCase());
+    final toolFolder = Directory(
+      p.join(root.path, toolDirectory).toLowerCase(),
+    );
+    if (destFolder.overlaps(toolFolder)) {
       return '$dest overlaps $toolDirectory, where the tool keeps its cache';
     }
     final tracked = await Process.run('git', [
@@ -208,7 +212,7 @@ abstract base class DatasetCommand extends Command<int> {
 
   /// Compares the files in [Lockfile.dest] with the lockfile, offline.
   Future<VerifyResult> verifyDest(Lockfile lockfile) async {
-    final dest = Directory(p.join(root.path, lockfile.dest));
+    final dest = lockfile.destIn(root);
     final found = <String, File>{};
     final extra = <String>[];
     if (dest.existsSync()) {
@@ -262,7 +266,7 @@ abstract base class DatasetCommand extends Command<int> {
     final stale = {...before.missing, ...before.mismatched};
     final downloaded = await _download(name, lockfile, stale, backend);
 
-    final dest = p.join(root.path, lockfile.dest);
+    final dest = lockfile.destIn(root).path;
     String local(String path) => p.joinAll([dest, ...p.posix.split(path)]);
     for (final path in before.extra) {
       final file = local(path);
