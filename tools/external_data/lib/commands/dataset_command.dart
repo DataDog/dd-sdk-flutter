@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
+import 'package:git/git.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -185,22 +186,26 @@ abstract base class DatasetCommand extends Command<int> {
     if (destFolder.overlaps(toolFolder)) {
       return '$dest overlaps $toolDirectory, where the tool keeps its cache';
     }
-    final tracked = await Process.run('git', [
+    if (!await GitDir.isGitDir(root.path)) {
+      return 'Couldn\'t check $dest: ${root.path} isn\'t a git repository';
+    }
+    final git = await GitDir.fromExisting(root.path);
+    final tracked = await git.runCommand([
       'ls-files',
       '--',
       dest,
-    ], workingDirectory: root.path);
+    ], throwOnError: false);
     if (tracked.exitCode != 0) {
       return 'Couldn\'t list the tracked files in $dest: ${tracked.stderr}';
     }
     if ('${tracked.stdout}'.trim().isNotEmpty) {
       return '$dest holds tracked files: remove them with `git rm --cached -r $dest`';
     }
-    final ignored = await Process.run('git', [
+    final ignored = await git.runCommand([
       'check-ignore',
       '-q',
       '$dest/',
-    ], workingDirectory: root.path);
+    ], throwOnError: false);
     if (ignored.exitCode == 1) {
       return '$dest must be git-ignored: add it to a .gitignore';
     }
