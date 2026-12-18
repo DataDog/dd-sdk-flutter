@@ -22,6 +22,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.rum.RumContext
 import com.datadoghq.flutter.sessionreplay.embedded.EmbeddedSessionReplay
 import com.datadoghq.flutter.sessionreplay.feature.DefaultFlutterSessionReplayFeature
+import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -62,6 +63,7 @@ internal class FlutterSessionReplayManagerTest {
         every { sessionId } returns "session-id"
         every { viewId } returns fakeViewId
         every { viewTimestampOffset } returns 0L
+        every { sessionSampleRate } returns 100f
     }
 
     /** An engine that has enabled against this manager, with its context callback recorded. */
@@ -124,10 +126,29 @@ internal class FlutterSessionReplayManagerTest {
             "application-id",
             "session-id",
             viewId,
-            viewTimestampOffset
+            viewTimestampOffset,
+            100.0
         )
         assertThat(contextA).isEqualTo(expectedContext)
         assertThat(contextB).isEqualTo(expectedContext)
+    }
+
+    @Test
+    fun `M carry the native session sample rate W broadcastContext`(
+        @StringForgery viewId: String,
+        @FloatForgery(min = 0f, max = 100f) sessionSampleRate: Float
+    ) {
+        // Given
+        var context: FlutterSessionReplayBridge.RumContext? = null
+        enableEngine { context = it }
+        val rumContext = rumContext(viewId)
+        every { rumContext.sessionSampleRate } returns sessionSampleRate
+
+        // When
+        manager.broadcastContext(rumContext)
+
+        // Then - Dart rebases replay sampling onto the native session rate
+        assertThat(context?.sessionSampleRate).isEqualTo(sessionSampleRate.toDouble())
     }
 
     @Test
