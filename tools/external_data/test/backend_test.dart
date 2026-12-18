@@ -182,24 +182,32 @@ void main() {
       );
     });
 
-    test('fails when the tarball download fails', () async {
-      final backend = GitHubTarballBackend(
-        logger: logger,
-        token: 'secret',
-        client: gitHub(utf8.encode('Not Found'), tarballStatus: 404),
-      );
+    for (final (status, transient) in [
+      (404, false),
+      (503, true),
+      (429, true),
+    ]) {
+      test('marks HTTP $status as ${transient ? '' : 'not '}transient', () {
+        final backend = GitHubTarballBackend(
+          logger: logger,
+          token: 'secret',
+          client: gitHub(utf8.encode('Error'), tarballStatus: status),
+        );
 
-      expect(
-        backend.readFiles(repo, 'snapshots', {'a'}),
-        throwsA(
-          isA<BackendException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('Downloading'), contains('HTTP 404')),
+        expect(
+          backend.readFiles(repo, 'snapshots', {'a'}),
+          throwsA(
+            isA<BackendException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(contains('Downloading'), contains('HTTP $status')),
+                )
+                .having((e) => e.isTransient, 'isTransient', transient),
           ),
-        ),
-      );
-    });
+        );
+      });
+    }
 
     for (final stage in ['commits', 'tarball']) {
       test('aborts the $stage request when it takes too long', () async {
@@ -627,7 +635,7 @@ void main() {
       var calls = 0;
       when(() => inner.readFiles(repo, 'snapshots', {'a'})).thenAnswer((_) {
         calls++;
-        if (calls < 3) throw BackendException('flaky');
+        if (calls < 3) throw BackendException('flaky', isTransient: true);
         return Future.value(result);
       });
 
@@ -640,29 +648,74 @@ void main() {
       ]);
     });
 
-    test('gives up after 3 attempts', () async {
-      when(
-        () => inner.readFiles(repo, 'snapshots', {'a'}),
-      ).thenThrow(BackendException('down'));
+    test('gives up after 3 attempts, with the last error', () async {
+      final down = BackendException('down', isTransient: true);
+      when(() => inner.readFiles(repo, 'snapshots', {'a'})).thenThrow(down);
 
       await expectLater(
         backend.readFiles(repo, 'snapshots', {'a'}),
-        throwsA(
-          isA<BackendException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('after 3 attempts'), contains('down')),
-          ),
-        ),
+        throwsA(same(down)),
       );
       verify(() => inner.readFiles(repo, 'snapshots', {'a'})).called(3);
+    });
+
+    test('fails at once on an error that will happen again', () async {
+      final forbidden = BackendException('HTTP 403');
+      when(
+        () => inner.readFiles(repo, 'snapshots', {'a'}),
+      ).thenThrow(forbidden);
+
+      await expectLater(
+        backend.readFiles(repo, 'snapshots', {'a'}),
+        throwsA(same(forbidden)),
+      );
+      verify(() => inner.readFiles(repo, 'snapshots', {'a'})).called(1);
+      expect(sleeps, isEmpty);
+    });
+
+    for (final error in [
+      TimeoutException('slow'),
+      const SocketException('reset'),
+      http.ClientException('closed'),
+    ]) {
+      test('retries a ${error.runtimeType}', () async {
+        var calls = 0;
+        when(() => inner.readFiles(repo, 'snapshots', {'a'})).thenAnswer((_) {
+          if (++calls < 2) throw error;
+          return Future.value(result);
+        });
+
+        expect(await backend.readFiles(repo, 'snapshots', {'a'}), result);
+        expect(calls, 2);
+      });
+    }
+
+    test('retries an upload', () async {
+      var calls = 0;
+      when(
+        () => inner.writeFiles(
+          repo,
+          'snapshots',
+          result,
+          message: any(named: 'message'),
+        ),
+      ).thenAnswer((_) {
+        if (++calls < 2) throw BackendException('flaky', isTransient: true);
+        return Future.value(1);
+      });
+
+      expect(
+        await backend.writeFiles(repo, 'snapshots', result, message: 'm'),
+        1,
+      );
+      expect(warnings.single.message, startsWith('$repo at snapshots failed'));
     });
 
     test('retries reading a directory', () async {
       final snapshot = (commit: 'c' * 40, files: result);
       var calls = 0;
       when(() => inner.readDirectory(repo, 'HEAD', 'cases')).thenAnswer((_) {
-        if (++calls < 2) throw BackendException('flaky');
+        if (++calls < 2) throw BackendException('flaky', isTransient: true);
         return Future.value(snapshot);
       });
 

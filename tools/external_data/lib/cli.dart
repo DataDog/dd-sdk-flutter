@@ -16,7 +16,7 @@ import 'commands/verify_command.dart';
 /// Runs `external_data` with [arguments], logging to [logger], and returns
 /// the exit code. `--verbose` lowers [logger]'s level to [Level.FINE], which
 /// logs the git commands and HTTP requests the backends make; that needs
-/// [hierarchicalLoggingEnabled], which `configureCliLogging` sets.
+/// [hierarchicalLoggingEnabled], which `bin/external_data.dart` sets.
 ///
 /// [reader] downloads datasets, with the GitHub API when `GH_TOKEN` is set
 /// and git otherwise. [publisher] uploads producer files, with git and the

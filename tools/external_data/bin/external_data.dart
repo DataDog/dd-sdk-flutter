@@ -4,7 +4,6 @@
 
 import 'dart:io';
 
-import 'package:external_data/cli_logging.dart';
 import 'package:external_data/cli.dart';
 import 'package:git/git.dart';
 import 'package:logging/logging.dart';
@@ -28,7 +27,7 @@ import 'package:path/path.dart' as p;
 /// Run with `--help` for every command and option, and see the "External test
 /// data" section of CONTRIBUTING.md.
 Future<void> main(List<String> arguments) async {
-  configureCliLogging();
+  _configureLogging();
   final repository = await GitDir.fromExisting(
     p.dirname(Platform.script.toFilePath()),
     allowSubdirectory: true,
@@ -38,4 +37,21 @@ Future<void> main(List<String> arguments) async {
     root: Directory(repository.path),
     logger: Logger('external_data'),
   );
+}
+
+/// Sends warnings and above to stderr, so CI surfaces them even when stdout
+/// is captured, and everything else to stdout.
+///
+/// It enables [hierarchicalLoggingEnabled], so that `--verbose` can give the
+/// tool's logger a lower level than the root.
+void _configureLogging({Level level = Level.INFO}) {
+  hierarchicalLoggingEnabled = true;
+  Logger.root.level = level;
+  Logger.root.onRecord.listen((record) {
+    if (record.level >= Level.WARNING) {
+      stderr.writeln(record.message);
+    } else {
+      stdout.writeln(record.message);
+    }
+  });
 }

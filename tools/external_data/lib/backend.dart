@@ -13,9 +13,12 @@ import 'package:path/path.dart' as p;
 import 'package:tar/tar.dart';
 
 final class BackendException implements Exception {
-  BackendException(this.message);
+  BackendException(this.message, {this.isTransient = false});
 
   final String message;
+
+  /// Whether trying again may succeed, as after a timeout or a server error.
+  final bool isTransient;
 
   @override
   String toString() => message;
@@ -67,26 +70,11 @@ abstract interface class ExternalDataBackend {
   });
 }
 
-/// Downloads [ref]'s tarball with the GitHub API.
-final class GitHubTarballBackend implements ExternalDataBackend {
-  GitHubTarballBackend({
-    required this.token,
-    http.Client? client,
-    this.timeout = const Duration(minutes: 5),
-    required this.logger,
-  }) : _client = client ?? http.Client();
-
-  final String token;
-  final Duration timeout;
-
-  /// Logs each request at [Level.FINE].
-  final Logger logger;
-  final http.Client _client;
-
-  Map<String, String> get _headers => {
-    'Authorization': 'Bearer $token',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
+/// Implements reading on top of [_read], which each backend provides.
+abstract base class _ReadingBackend implements ExternalDataBackend {
+  /// Reads the files at [ref] whose paths [wanted] accepts, with the commit
+  /// [ref] resolves to.
+  Future<Snapshot> _read(String repo, String ref, _PathFilter wanted);
 
   @override
   Future<Map<String, Uint8List>> readFiles(
@@ -115,6 +103,28 @@ final class GitHubTarballBackend implements ExternalDataBackend {
       },
     );
   }
+}
+
+/// Downloads [ref]'s tarball with the GitHub API.
+final class GitHubTarballBackend extends _ReadingBackend {
+  GitHubTarballBackend({
+    required this.token,
+    http.Client? client,
+    this.timeout = const Duration(minutes: 5),
+    required this.logger,
+  }) : _client = client ?? http.Client();
+
+  final String token;
+  final Duration timeout;
+
+  /// Logs each request at [Level.FINE].
+  final Logger logger;
+  final http.Client _client;
+
+  Map<String, String> get _headers => {
+    'Authorization': 'Bearer $token',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
 
   @override
   Future<int> writeFiles(
@@ -127,6 +137,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
   );
 
   /// Reads [ref] within [timeout], aborting its requests when it runs out.
+  @override
   Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) {
     final abort = Completer<void>();
     return () async {
@@ -141,10 +152,15 @@ final class GitHubTarballBackend implements ExternalDataBackend {
         abort.complete();
         throw BackendException(
           'Downloading $repo at $ref took more than ${timeout.inSeconds}s',
+          isTransient: true,
         );
       },
     );
   }
+
+  /// Whether GitHub may answer [status] differently on a retry: a server
+  /// error, or rate limiting.
+  static bool _isTransientStatus(int status) => status >= 500 || status == 429;
 
   Future<String> _resolve(String repo, String ref, Future<void> abort) async {
     final request = http.AbortableRequest(
@@ -160,6 +176,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
       throw BackendException(
         'Resolving $ref in $repo failed with HTTP ${response.statusCode}: '
         '${response.body.length > 200 ? response.body.substring(0, 200) : response.body}',
+        isTransient: _isTransientStatus(response.statusCode),
       );
     }
     return response.body.trim();
@@ -183,6 +200,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
       throw BackendException(
         'Downloading $repo at $ref failed with HTTP ${response.statusCode}: '
         '${body.length > 200 ? body.substring(0, 200) : body}',
+        isTransient: _isTransientStatus(response.statusCode),
       );
     }
     final files = <String, Uint8List>{};
@@ -211,7 +229,7 @@ final class GitHubTarballBackend implements ExternalDataBackend {
 
 /// Fetches with the git CLI, so it uses the developer's SSH keys or
 /// credential helper.
-final class GitBackend implements ExternalDataBackend {
+final class GitBackend extends _ReadingBackend {
   GitBackend({
     String Function(String repo)? urlFor,
     this.signCommits = true,
@@ -233,33 +251,10 @@ final class GitBackend implements ExternalDataBackend {
   /// Logs each git command at [Level.FINE].
   final Logger logger;
 
-  @override
-  Future<Map<String, Uint8List>> readFiles(
-    String repo,
-    String ref,
-    Set<String> paths,
-  ) async => (await _read(repo, ref, paths.contains)).files;
-
-  @override
-  Future<Snapshot> readDirectory(
-    String repo,
-    String ref,
-    String directory,
-  ) async {
-    final (:commit, :files) = await _read(
-      repo,
-      ref,
-      (path) => directory.isEmpty || p.posix.isWithin(directory, path),
-    );
-    return (
-      commit: commit,
-      files: {
-        for (final MapEntry(key: path, value: bytes) in files.entries)
-          directory.isEmpty ? path : p.posix.relative(path, from: directory):
-              bytes,
-      },
-    );
-  }
+  /// The modes git records for files in a tree, which tell regular files
+  /// from links (`120000`) and submodules (`160000`).
+  static const _regularFileMode = '100644';
+  static const _executableFileMode = '100755';
 
   /// Commits on top of [branch] without checking it out: the new blobs are
   /// added to the index read from its tree, so git downloads none of the
@@ -310,7 +305,7 @@ final class GitBackend implements ExternalDataBackend {
         ['update-index', '--add', '--index-info'],
         stdin: [
           for (final (index, file) in added.indexed)
-            '100644 ${blobs[index]}\t${file.path}',
+            '$_regularFileMode ${blobs[index]}\t${file.path}',
         ].join('\n'),
       );
       final tree = (await git(['write-tree'])).trim();
@@ -330,6 +325,7 @@ final class GitBackend implements ExternalDataBackend {
     }
   }
 
+  @override
   Future<Snapshot> _read(String repo, String ref, _PathFilter wanted) async {
     final directory = Directory.systemTemp.createTempSync('external_data_git_');
     try {
@@ -401,7 +397,8 @@ final class GitBackend implements ExternalDataBackend {
           entry.substring(tab + 1): switch (entry
               .substring(0, tab)
               .split(' ')) {
-            [('100644' || '100755'), 'blob', final blob] => blob,
+            [(_regularFileMode || _executableFileMode), 'blob', final blob] =>
+              blob,
             _ => null,
           },
     };
@@ -438,6 +435,7 @@ final class GitBackend implements ExternalDataBackend {
         process.kill(ProcessSignal.sigkill);
         throw BackendException(
           'git ${arguments.join(' ')} took more than ${timeout.inSeconds}s',
+          isTransient: true,
         );
       },
     );
@@ -477,7 +475,7 @@ extension on Uint8List {
   }
 }
 
-/// Retries a backend's failures, which are usually network hiccups.
+/// Retries a backend's transient failures, such as timeouts and server errors.
 final class RetryingBackend implements ExternalDataBackend {
   RetryingBackend(
     this.backend, {
@@ -520,28 +518,32 @@ final class RetryingBackend implements ExternalDataBackend {
     () => backend.writeFiles(repo, branch, files, message: message),
   );
 
+  /// Runs [action], again after [delay] when it fails in a way that
+  /// [_isTransient], up to [attempts] times. Rethrows the last failure.
   Future<T> _retry<T>(
     String repo,
     String ref,
-    Future<T> Function() read,
+    Future<T> Function() action,
   ) async {
-    Exception? error;
-    for (var attempt = 1; attempt <= attempts; attempt++) {
+    for (var attempt = 1; ; attempt++) {
       try {
-        return await read();
+        return await action();
       } on Exception catch (e) {
-        error = e;
-        if (attempt < attempts) {
-          logger.warning(
-            'Reading $repo at $ref failed (attempt $attempt/$attempts), '
-            'retrying in ${delay.inSeconds}s: $e',
-          );
-          await _sleep(delay);
-        }
+        if (attempt >= attempts || !_isTransient(e)) rethrow;
+        logger.warning(
+          '$repo at $ref failed (attempt $attempt/$attempts), '
+          'retrying in ${delay.inSeconds}s: $e',
+        );
+        await _sleep(delay);
       }
     }
-    throw BackendException(
-      'Couldn\'t read $repo at $ref after $attempts attempts: $error',
-    );
   }
+
+  /// Whether [error] may not happen again: a timeout, a dropped connection,
+  /// or a failure the backend marked as transient.
+  static bool _isTransient(Exception error) => switch (error) {
+    BackendException(:final isTransient) => isTransient,
+    TimeoutException() || SocketException() || http.ClientException() => true,
+    _ => false,
+  };
 }

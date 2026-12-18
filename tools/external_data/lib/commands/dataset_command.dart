@@ -31,10 +31,12 @@ final class DatasetException implements Exception {
 @immutable
 final class VerifyResult {
   VerifyResult({
-    required this.missing,
-    required this.mismatched,
-    required this.extra,
-  });
+    required List<String> missing,
+    required List<String> mismatched,
+    required List<String> extra,
+  }) : missing = List.unmodifiable(missing),
+       mismatched = List.unmodifiable(mismatched),
+       extra = List.unmodifiable(extra);
 
   final List<String> missing;
   final List<String> mismatched;
@@ -86,18 +88,18 @@ final class LockfileChange {
     required this.previous,
     required this.current,
     this.uploaded = 0,
-  }) : added = [
+  }) : added = List.unmodifiable([
          for (final path in current.files.keys)
            if (!previous.files.containsKey(path)) path,
-       ],
-       changed = [
+       ]),
+       changed = List.unmodifiable([
          for (final MapEntry(key: path, value: hash) in current.files.entries)
            if (previous.files[path] case final old? when old != hash) path,
-       ],
-       removed = [
+       ]),
+       removed = List.unmodifiable([
          for (final path in previous.files.keys)
            if (!current.files.containsKey(path)) path,
-       ];
+       ]);
 
   final Lockfile previous;
 
@@ -280,12 +282,18 @@ abstract base class DatasetCommand extends Command<int> {
         if (FileSystemEntity.isDirectorySync(target)) {
           Directory(target).deleteSync(recursive: true);
         }
-        await cache.copyTo(hash, File(target));
+        final file = File(target);
+        await cache.copyTo(hash, file);
+
+        if (await BlobCache.sha256OfFile(file) != hash) {
+          throw DatasetException(
+            '$name: the cached copy of $path is corrupted. Delete '
+            '$toolDirectory and fetch again.',
+          );
+        }
       }
     }
 
-    final after = await verifyDest(lockfile);
-    if (!after.isUpToDate) throw DatasetException(after.describe(name));
     return FetchResult(
       downloaded: downloaded,
       copied: stale.length,
@@ -298,9 +306,7 @@ abstract base class DatasetCommand extends Command<int> {
   Future<Map<String, String>> cacheFiles(Map<String, Uint8List> files) async {
     final hashes = <String, String>{};
     for (final MapEntry(key: path, value: bytes) in files.entries) {
-      final hash = BlobCache.sha256OfBytes(bytes);
-      await cache.put(hash, bytes);
-      hashes[path] = hash;
+      hashes[path] = await cache.put(bytes);
     }
     return hashes;
   }
@@ -354,7 +360,7 @@ abstract base class DatasetCommand extends Command<int> {
         });
       }
       try {
-        await cache.put(hash, bytes);
+        await cache.put(bytes, expected: hash);
       } on BlobHashMismatch catch (e) {
         throw DatasetException(
           '$name: $remotePath in $at doesn\'t match the lockfile ($e).',

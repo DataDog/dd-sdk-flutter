@@ -34,7 +34,7 @@ void main() {
   test('stores and copies a blob', () async {
     expect(cache.contains(hash), isFalse);
 
-    await cache.put(hash, content);
+    expect(await cache.put(content), hash);
     final target = File(p.join(root.path, 'dest', 'nested', 'golden.png'));
     await cache.copyTo(hash, target);
 
@@ -47,7 +47,7 @@ void main() {
     final wrong = 'f' * 64;
 
     await expectLater(
-      cache.put(wrong, content),
+      cache.put(content, expected: wrong),
       throwsA(
         isA<BlobHashMismatch>()
             .having((e) => e.expected, 'expected', wrong)
@@ -58,14 +58,14 @@ void main() {
   });
 
   test('leaves no temporary file behind', () async {
-    await cache.put(hash, content);
-    await cache.put(hash, content);
+    await cache.put(content);
+    await cache.put(content, expected: hash);
 
     expect(cache.directory.listSync().map((e) => p.basename(e.path)), [hash]);
   });
 
   test('overwrites an existing target', () async {
-    await cache.put(hash, content);
+    await cache.put(content);
     final target = File(p.join(root.path, 'golden.png'))
       ..writeAsStringSync('stale');
 

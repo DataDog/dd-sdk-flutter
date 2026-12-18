@@ -149,6 +149,27 @@ void main() {
     verifyNever(() => backend.readFiles(any(), any(), any()));
   });
 
+  test('fails when a cached blob changed on disk', () async {
+    final lockfile = consumerOf({'a.json': 'a'});
+    serve({'cases/a.json': 'a'});
+    await fetch(lockfile);
+    Directory(p.join(root.path, dest)).deleteSync(recursive: true);
+    File(
+      p.join(cache.directory.path, hashOf('a')),
+    ).writeAsStringSync('corrupted');
+
+    await expectLater(
+      fetch(lockfile),
+      throwsA(
+        isA<DatasetException>().having(
+          (e) => e.message,
+          'message',
+          contains('cached copy of a.json is corrupted'),
+        ),
+      ),
+    );
+  });
+
   test('restores changed files and removes extra ones', () async {
     final lockfile = consumerOf({'a.json': 'a', 'b.json': 'b'});
     serve({'cases/a.json': 'a', 'cases/b.json': 'b'});

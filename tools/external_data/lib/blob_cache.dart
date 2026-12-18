@@ -48,16 +48,20 @@ final class BlobCache {
 
   bool contains(String hash) => _blob(hash).existsSync();
 
-  /// Throws a [BlobHashMismatch], storing nothing, if [bytes] don't hash to
-  /// [hash].
-  Future<void> put(String hash, List<int> bytes) async {
-    final actual = sha256OfBytes(bytes);
-    if (actual != hash) throw BlobHashMismatch(hash, actual);
-    if (contains(hash)) return;
-    directory.createSync(recursive: true);
-    final temporary = File(p.join(directory.path, '$hash.$pid.tmp'));
-    await temporary.writeAsBytes(bytes, flush: true);
-    await temporary.rename(_blob(hash).path);
+  /// Stores [bytes] and returns their sha256. Throws a [BlobHashMismatch],
+  /// storing nothing, if [expected] is given and doesn't match.
+  Future<String> put(List<int> bytes, {String? expected}) async {
+    final hash = sha256OfBytes(bytes);
+    if (expected != null && hash != expected) {
+      throw BlobHashMismatch(expected, hash);
+    }
+    if (!contains(hash)) {
+      directory.createSync(recursive: true);
+      final temporary = File(p.join(directory.path, '$hash.$pid.tmp'));
+      await temporary.writeAsBytes(bytes, flush: true);
+      await temporary.rename(_blob(hash).path);
+    }
+    return hash;
   }
 
   Future<void> copyTo(String hash, File target) async {
