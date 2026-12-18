@@ -331,16 +331,22 @@ abstract base class DatasetCommand extends Command<int> {
   /// Windows disks, so a file renamed from `cases/a.json` to `Cases/a.json`
   /// would be copied back under `cases`.
   static void _deleteEmptyParents(String file, String dest) {
-    bool isEmpty(Directory dir) => dir.listSync().every(
-      (entity) =>
-          entity is File && ignoredFileNames.contains(p.basename(entity.path)),
-    );
     for (
       var dir = Directory(p.dirname(file));
-      p.isWithin(dest, dir.path) && isEmpty(dir);
+      p.isWithin(dest, dir.path);
       dir = dir.parent
     ) {
-      dir.deleteSync(recursive: true);
+      final entries = dir.listSync(followLinks: false);
+      if (entries.any(
+        (entity) =>
+            entity is! File || !ignoredFileNames.contains(p.basename(entity.path)),
+      )) {
+        break;
+      }
+      for (final entry in entries) {
+        entry.deleteSync();
+      }
+      dir.deleteSync();
     }
   }
 
