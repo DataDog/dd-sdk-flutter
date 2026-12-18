@@ -156,7 +156,7 @@ void main() {
         isA<DatasetException>().having(
           (e) => e.message,
           'message',
-          contains('same file'),
+          contains('same path'),
         ),
       ),
     );

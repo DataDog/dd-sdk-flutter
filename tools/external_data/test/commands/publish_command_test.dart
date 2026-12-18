@@ -193,6 +193,36 @@ void main() {
     );
   });
 
+  test('checks the new lockfile before uploading', () async {
+    render({'a.png': 'a'});
+    File(p.join(rendered.path, 'A.png')).writeAsStringSync('b');
+    if (Directory(rendered.path).listSync().length < 2) {
+      markTestSkipped('needs a case-sensitive disk to render a.png and A.png');
+      return;
+    }
+    final lockfile = producerOf({'a.png': 'old'});
+
+    await expectLater(
+      updateFrom(lockfile),
+      throwsA(
+        isA<DatasetException>().having(
+          (e) => e.message,
+          'message',
+          contains('same path'),
+        ),
+      ),
+    );
+    expect(goldensLockfile().readAsStringSync(), lockfile.encode());
+    verifyNever(
+      () => backend.writeFiles(
+        any(),
+        any(),
+        any(),
+        message: any(named: 'message'),
+      ),
+    );
+  });
+
   test('refuses to drop files missing from the rendered folder', () async {
     render({'a.png': 'a'});
     final lockfile = producerOf({'a.png': 'a', 'b.png': 'b'});

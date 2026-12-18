@@ -168,16 +168,22 @@ final class Lockfile {
     if (PathProblem.of(dest) case final problem?) {
       return '"dest" ${problem.message}';
     }
-    final pathsByLowercase = <String, String>{};
+    // Each path and folder by its lowercase spelling, to catch two spellings
+    // that the default macOS and Windows disks treat as one.
+    final spellings = <String, String>{};
     for (final MapEntry(key: path, value: hash) in files.entries) {
       if (PathProblem.of(path) case final problem?) {
         return '"files" path "$path" ${problem.message}';
       }
-      if (pathsByLowercase[path.toLowerCase()] case final other?) {
-        return '"files" has "$other" and "$path", which are the same file on '
-            'the default macOS and Windows disks';
+      final segments = p.posix.split(path);
+      for (var i = 1; i <= segments.length; i++) {
+        final prefix = p.posix.joinAll(segments.take(i));
+        final other = spellings.putIfAbsent(prefix.toLowerCase(), () => prefix);
+        if (other != prefix) {
+          return '"files" has "$other" and "$prefix", which are the same '
+              'path on the default macOS and Windows disks';
+        }
       }
-      pathsByLowercase[path.toLowerCase()] = path;
       if (!_isLowercaseHex(hash, length: 64)) {
         return '"files" hash of "$path" must be a lowercase sha256, got "$hash"';
       }

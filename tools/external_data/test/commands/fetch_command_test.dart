@@ -191,6 +191,25 @@ void main() {
     );
   });
 
+  test('removes the folders that extra files leave empty', () async {
+    serve({'cases/old/a.json': 'a', 'cases/b.json': 'b'});
+    await fetch(consumerOf({'old/a.json': 'a', 'b.json': 'b'}));
+
+    await fetch(consumerOf({'b.json': 'b'}));
+
+    expect(Directory(p.join(root.path, dest, 'old')).existsSync(), isFalse);
+    expect(Directory(p.join(root.path, dest)).existsSync(), isTrue);
+  });
+
+  test('renames a folder that only changed case', () async {
+    serve({'cases/cases/a.json': 'a', 'cases/Cases/a.json': 'a'});
+    await fetch(consumerOf({'cases/a.json': 'a'}));
+
+    await fetch(consumerOf({'Cases/a.json': 'a'}));
+
+    expect(destContents(), {'Cases/a.json': 'a'});
+  });
+
   test('replaces a folder in place of a file', () async {
     serve({'cases/a/b.json': 'b', 'cases/a': 'a'});
     await fetch(consumerOf({'a/b.json': 'b'}));

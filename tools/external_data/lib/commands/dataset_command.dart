@@ -272,6 +272,7 @@ abstract base class DatasetCommand extends Command<int> {
       } else {
         File(file).deleteSync();
       }
+      _deleteEmptyParents(file, dest);
     }
     for (final path in stale) {
       if (lockfile.files[path] case final hash?) {
@@ -321,6 +322,21 @@ abstract base class DatasetCommand extends Command<int> {
     }
     await fetchDataset(name, change.current, backend);
     if (change.isChanged) change.current.write(Lockfile.fileOf(root, name));
+  }
+
+  /// A leftover folder would keep its old spelling on the default macOS and
+  /// Windows disks, so a file renamed from `cases/a.json` to `Cases/a.json`
+  /// would be copied back under `cases`.
+  /// 
+  /// Deletes the folders above [file] that are left empty, up to [dest].
+  static void _deleteEmptyParents(String file, String dest) {
+    for (
+      var dir = p.dirname(file);
+      p.isWithin(dest, dir) && Directory(dir).listSync().isEmpty;
+      dir = p.dirname(dir)
+    ) {
+      Directory(dir).deleteSync();
+    }
   }
 
   /// Downloads the files at [paths] that the cache lacks, and returns how

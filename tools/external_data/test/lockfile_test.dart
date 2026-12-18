@@ -138,7 +138,15 @@ void main() {
           ...consumer,
           'files': {'cases/a.json': hashA, 'cases/A.json': hashA},
         },
-        'same file',
+        'same path',
+      ),
+      (
+        'folders that differ only in case',
+        {
+          ...consumer,
+          'files': {'Cases/a.json': hashA, 'cases/b.json': hashA},
+        },
+        '"Cases" and "cases"',
       ),
       (
         'a backslash path',

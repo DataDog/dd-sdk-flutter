@@ -114,6 +114,9 @@ final class PublishCommand extends DatasetCommand {
       lockfile.files,
     );
     final current = unchanged ? lockfile : lockfile.copyWith(files: hashes);
+    if (current.validate() case final error?) {
+      throw DatasetException('$name: $error');
+    }
     // Uploaded before the lockfile is written, so it never references a file
     // the store doesn't have.
     final uploaded = unchanged
