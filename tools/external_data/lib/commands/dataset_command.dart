@@ -339,7 +339,8 @@ abstract base class DatasetCommand extends Command<int> {
       final entries = dir.listSync(followLinks: false);
       if (entries.any(
         (entity) =>
-            entity is! File || !ignoredFileNames.contains(p.basename(entity.path)),
+            entity is! File ||
+            !ignoredFileNames.contains(p.basename(entity.path)),
       )) {
         break;
       }
