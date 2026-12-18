@@ -205,6 +205,9 @@ class DefaultFlutterSessionReplayFeature:
     }
 
     func setReplayConfiguration(sampleRate: Float, startRecordingImmediately: Bool) {
+        guard isOwningSessionReplayContext else {
+            return
+        }
         // Read by RUM for `_dd.configuration.session_replay_sample_rate` on view events, as
         // the native SessionReplayFeature publishes it.
         core?.set(context: SessionReplayCoreContext.Configuration(

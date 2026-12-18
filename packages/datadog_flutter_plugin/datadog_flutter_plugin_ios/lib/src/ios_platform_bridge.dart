@@ -68,7 +68,13 @@ class IosPlatformBridge {
       final sessionSampleRate = _readNSNumber(obj, 'sessionSampleRate', arena);
       final traceSampleRate = _readNSNumber(obj, 'traceSampleRate', arena);
 
-      if (sessionId == null && accountId == null && userId == null) return null;
+      if (sessionId == null &&
+          accountId == null &&
+          userId == null &&
+          sessionSampleRate == null &&
+          traceSampleRate == null) {
+        return null;
+      }
       return DatadogContext(
         sessionId: sessionId,
         userId: userId,
