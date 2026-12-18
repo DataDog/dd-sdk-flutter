@@ -324,18 +324,23 @@ abstract base class DatasetCommand extends Command<int> {
     if (change.isChanged) change.current.write(Lockfile.fileOf(root, name));
   }
 
+  /// Deletes the folders above [file] that hold nothing but
+  /// [ignoredFileNames], up to [dest].
+  ///
   /// A leftover folder would keep its old spelling on the default macOS and
   /// Windows disks, so a file renamed from `cases/a.json` to `Cases/a.json`
   /// would be copied back under `cases`.
-  ///
-  /// Deletes the folders above [file] that are left empty, up to [dest].
   static void _deleteEmptyParents(String file, String dest) {
+    bool isEmpty(Directory dir) => dir.listSync().every(
+      (entity) =>
+          entity is File && ignoredFileNames.contains(p.basename(entity.path)),
+    );
     for (
-      var dir = p.dirname(file);
-      p.isWithin(dest, dir) && Directory(dir).listSync().isEmpty;
-      dir = p.dirname(dir)
+      var dir = Directory(p.dirname(file));
+      p.isWithin(dest, dir.path) && isEmpty(dir);
+      dir = dir.parent
     ) {
-      Directory(dir).deleteSync();
+      dir.deleteSync(recursive: true);
     }
   }
 

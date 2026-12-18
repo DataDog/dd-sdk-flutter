@@ -201,14 +201,18 @@ void main() {
     expect(Directory(p.join(root.path, dest)).existsSync(), isTrue);
   });
 
-  test('renames a folder that only changed case', () async {
-    serve({'cases/cases/a.json': 'a', 'cases/Cases/a.json': 'a'});
-    await fetch(consumerOf({'cases/a.json': 'a'}));
+  for (final ignored in [false, true]) {
+    test('renames a folder that only changed case'
+        '${ignored ? ', holding a .DS_Store' : ''}', () async {
+      serve({'cases/cases/a.json': 'a', 'cases/Cases/a.json': 'a'});
+      await fetch(consumerOf({'cases/a.json': 'a'}));
+      if (ignored) destFile('cases/.DS_Store').writeAsStringSync('');
 
-    await fetch(consumerOf({'Cases/a.json': 'a'}));
+      await fetch(consumerOf({'Cases/a.json': 'a'}));
 
-    expect(destContents(), {'Cases/a.json': 'a'});
-  });
+      expect(destContents(), {'Cases/a.json': 'a'});
+    });
+  }
 
   test('replaces a folder in place of a file', () async {
     serve({'cases/a/b.json': 'b', 'cases/a': 'a'});
