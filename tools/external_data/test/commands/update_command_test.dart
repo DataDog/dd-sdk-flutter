@@ -146,6 +146,24 @@ void main() {
     expect(File(p.join(root.path, dest, 'a.json')).readAsStringSync(), 'a');
   });
 
+  test('rejects upstream files that differ only in case', () async {
+    serve({'a.json': 'lower', 'A.json': 'upper'});
+    final lockfile = consumerOf({'a.json': 'old'});
+
+    await expectLater(
+      update(lockfile),
+      throwsA(
+        isA<DatasetException>().having(
+          (e) => e.message,
+          'message',
+          contains('same file'),
+        ),
+      ),
+    );
+    expect(lockfileFile().readAsStringSync(), lockfile.encode());
+    expect(Directory(p.join(root.path, dest)).existsSync(), isFalse);
+  });
+
   test('keeps the lockfile when the dest cannot be filled', () async {
     serve({'a.json': 'new'});
     File(p.join(root.path, '.gitignore')).writeAsStringSync('');

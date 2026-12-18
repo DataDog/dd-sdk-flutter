@@ -184,11 +184,8 @@ abstract base class DatasetCommand extends Command<int> {
   /// interpret.
   Future<String?> destError(Lockfile lockfile) async {
     final dest = lockfile.dest;
-    final destFolder = Directory(lockfile.destIn(root).path.toLowerCase());
-    final toolFolder = Directory(
-      p.join(root.path, toolDirectory).toLowerCase(),
-    );
-    if (destFolder.overlaps(toolFolder)) {
+    final toolFolder = Directory(p.join(root.path, toolDirectory));
+    if (lockfile.destIn(root).overlaps(toolFolder)) {
       return '$dest overlaps $toolDirectory, where the tool keeps its cache';
     }
     Future<ProcessResult> git(List<String> arguments) =>
@@ -319,6 +316,9 @@ abstract base class DatasetCommand extends Command<int> {
     LockfileChange change,
     ExternalDataBackend backend,
   ) async {
+    if (change.current.validate() case final error?) {
+      throw DatasetException('$name: $error');
+    }
     await fetchDataset(name, change.current, backend);
     if (change.isChanged) change.current.write(Lockfile.fileOf(root, name));
   }

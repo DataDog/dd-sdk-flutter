@@ -184,8 +184,9 @@ void main() {
 
     for (final (status, transient) in [
       (404, false),
+      (403, false),
+      (429, false),
       (503, true),
-      (429, true),
     ]) {
       test('marks HTTP $status as ${transient ? '' : 'not '}transient', () {
         final backend = GitHubTarballBackend(
@@ -545,6 +546,54 @@ void main() {
       expect(await git(['rev-list', '--count', 'snapshots']), '2');
     });
 
+    for (final (moment, hook) in [
+      ('before it starts', 'post-index-change'),
+      ('while it runs', 'pre-push'),
+    ]) {
+      test('marks a push that lost a race $moment as transient', () async {
+        // The hook pushes another commit to the store, once.
+        final hooks = Directory(p.join(directory.path, 'hooks'))..createSync();
+        final seed = p.join(directory.path, 'seed');
+        final script = File(p.join(hooks.path, hook))
+          ..writeAsStringSync('''#!/bin/sh
+[ -f "${directory.path}/raced" ] && exit 0
+touch "${directory.path}/raced"
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+cd "$seed" && git commit -q --allow-empty -m other && git push -q "$store" snapshots
+''');
+        await Process.run('chmod', ['+x', script.path]);
+        final racing = GitBackend(
+          logger: logger,
+          urlFor: (_) => Uri.file(store).toString(),
+          signCommits: false,
+          environment: {
+            ...identity,
+            'GIT_CONFIG_COUNT': '1',
+            'GIT_CONFIG_KEY_0': 'core.hooksPath',
+            'GIT_CONFIG_VALUE_0': hooks.path,
+          },
+        );
+        final files = {'flutter/a/a.png': bytes('a')};
+
+        await expectLater(
+          racing.writeFiles(repo, 'snapshots', files, message: 'mine'),
+          throwsA(
+            isA<BackendException>()
+                .having((e) => e.message, 'message', contains('moved'))
+                .having((e) => e.isTransient, 'isTransient', isTrue),
+          ),
+        );
+        expect(
+          await racing.writeFiles(repo, 'snapshots', files, message: 'mine'),
+          1,
+        );
+        expect(
+          await git(['log', '--format=%s', 'snapshots']),
+          'mine\nother\nseed',
+        );
+      });
+    }
+
     test('stores the bytes as given, whatever core.autocrlf says', () async {
       final converting = GitBackend(
         logger: logger,
@@ -690,7 +739,7 @@ void main() {
       });
     }
 
-    test('retries an upload', () async {
+    test('names the upload when it retries one', () async {
       var calls = 0;
       when(
         () => inner.writeFiles(
@@ -708,7 +757,7 @@ void main() {
         await backend.writeFiles(repo, 'snapshots', result, message: 'm'),
         1,
       );
-      expect(warnings.single.message, startsWith('$repo at snapshots failed'));
+      expect(warnings.single.message, startsWith('Uploading to snapshots'));
     });
 
     test('retries reading a directory', () async {

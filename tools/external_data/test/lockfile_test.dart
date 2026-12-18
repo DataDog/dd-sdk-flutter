@@ -133,6 +133,14 @@ void main() {
         'normalized',
       ),
       (
+        'paths that differ only in case',
+        {
+          ...consumer,
+          'files': {'cases/a.json': hashA, 'cases/A.json': hashA},
+        },
+        'same file',
+      ),
+      (
         'a backslash path',
         {
           ...consumer,
@@ -310,6 +318,8 @@ void main() {
       ('/repo/data', '/repo/data', true),
       ('/repo/data', '/repo/data/nested', true),
       ('/repo/data/nested', '/repo/data', true),
+      ('/repo/data', '/repo/Data', true),
+      ('/repo/Data', '/repo/data/nested', true),
       ('/repo/data', '/repo/data2', false),
       ('/repo/data', '/repo/other', false),
     ]) {
@@ -350,6 +360,7 @@ void main() {
       ('the same dest', 'fixtures/data', 'fixtures/data'),
       ('a dest inside another', 'fixtures', 'fixtures/data'),
       ('a dest containing another', 'fixtures/data', 'fixtures'),
+      ('a dest differing only in case', 'fixtures/data', 'fixtures/Data'),
     ]) {
       test('rejects $name', () {
         writeLockfile('a.lock.json', {...consumer, 'dest': first});

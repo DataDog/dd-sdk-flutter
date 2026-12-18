@@ -159,8 +159,8 @@ final class GitHubTarballBackend extends _ReadingBackend {
   }
 
   /// Whether GitHub may answer [status] differently on a retry: a server
-  /// error, or rate limiting.
-  static bool _isTransientStatus(int status) => status >= 500 || status == 429;
+  /// error. Its rate limits (403 and 429) last longer than the retries do.
+  static bool _isTransientStatus(int status) => status >= 500;
 
   Future<String> _resolve(String repo, String ref, Future<void> abort) async {
     final request = http.AbortableRequest(
@@ -318,7 +318,20 @@ final class GitBackend extends _ReadingBackend {
         message,
         tree,
       ])).trim();
-      await git(['push', '-q', 'origin', '$commit:refs/heads/$branch']);
+      try {
+        await git(['push', '-q', 'origin', '$commit:refs/heads/$branch']);
+      } on BackendException catch (e) {
+        // Another upload moved the branch, before the push or during it; a
+        // retry commits on top of it.
+        if (!e.message.contains('[rejected]') &&
+            !e.message.contains('cannot lock ref')) {
+          rethrow;
+        }
+        throw BackendException(
+          '$branch in $repo moved during the upload: ${e.message}',
+          isTransient: true,
+        );
+      }
       return added.length;
     } finally {
       directory.deleteSync(recursive: true);
@@ -499,11 +512,17 @@ final class RetryingBackend implements ExternalDataBackend {
     String repo,
     String ref,
     Set<String> paths,
-  ) => _retry(repo, ref, () => backend.readFiles(repo, ref, paths));
+  ) => _retry(
+    'Reading $repo at $ref',
+    () => backend.readFiles(repo, ref, paths),
+  );
 
   @override
   Future<Snapshot> readDirectory(String repo, String ref, String directory) =>
-      _retry(repo, ref, () => backend.readDirectory(repo, ref, directory));
+      _retry(
+        'Reading $repo at $ref',
+        () => backend.readDirectory(repo, ref, directory),
+      );
 
   /// Retrying is safe: [writeFiles] skips the files a failed attempt added.
   @override
@@ -513,25 +532,20 @@ final class RetryingBackend implements ExternalDataBackend {
     Map<String, Uint8List> files, {
     required String message,
   }) => _retry(
-    repo,
-    branch,
+    'Uploading to $branch in $repo',
     () => backend.writeFiles(repo, branch, files, message: message),
   );
 
   /// Runs [action], again after [delay] when it fails in a way that
   /// [_isTransient], up to [attempts] times. Rethrows the last failure.
-  Future<T> _retry<T>(
-    String repo,
-    String ref,
-    Future<T> Function() action,
-  ) async {
+  Future<T> _retry<T>(String description, Future<T> Function() action) async {
     for (var attempt = 1; ; attempt++) {
       try {
         return await action();
       } on Exception catch (e) {
         if (attempt >= attempts || !_isTransient(e)) rethrow;
         logger.warning(
-          '$repo at $ref failed (attempt $attempt/$attempts), '
+          '$description failed (attempt $attempt/$attempts), '
           'retrying in ${delay.inSeconds}s: $e',
         );
         await _sleep(delay);

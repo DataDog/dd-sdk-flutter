@@ -168,10 +168,16 @@ final class Lockfile {
     if (PathProblem.of(dest) case final problem?) {
       return '"dest" ${problem.message}';
     }
+    final pathsByLowercase = <String, String>{};
     for (final MapEntry(key: path, value: hash) in files.entries) {
       if (PathProblem.of(path) case final problem?) {
         return '"files" path "$path" ${problem.message}';
       }
+      if (pathsByLowercase[path.toLowerCase()] case final other?) {
+        return '"files" has "$other" and "$path", which are the same file on '
+            'the default macOS and Windows disks';
+      }
+      pathsByLowercase[path.toLowerCase()] = path;
       if (!_isLowercaseHex(hash, length: 64)) {
         return '"files" hash of "$path" must be a lowercase sha256, got "$hash"';
       }
@@ -270,10 +276,10 @@ bool _isLowercaseHex(String value, {required int length}) =>
 
 extension DirectoryOverlap on Directory {
   /// Whether this and [other] are the same folder, or one is inside the
-  /// other.
+  /// other, ignoring case as the default macOS and Windows disks do.
   bool overlaps(Directory other) {
-    final path = p.normalize(absolute.path);
-    final otherPath = p.normalize(other.absolute.path);
+    final path = p.normalize(absolute.path).toLowerCase();
+    final otherPath = p.normalize(other.absolute.path).toLowerCase();
     return p.equals(path, otherPath) ||
         p.isWithin(path, otherPath) ||
         p.isWithin(otherPath, path);
