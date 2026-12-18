@@ -421,6 +421,24 @@ void main() {
       expect(await backend.readFiles(repo, 'snapshots', {'nope'}), isEmpty);
     });
 
+    test('marks a failed connection as transient', () async {
+      final unreachable = GitBackend(
+        logger: logger,
+        urlFor: (_) => 'http://127.0.0.1:1/store.git',
+      );
+
+      await expectLater(
+        unreachable.readFiles(repo, 'main', {'a'}),
+        throwsA(
+          isA<BackendException>().having(
+            (e) => e.isTransient,
+            'isTransient',
+            isTrue,
+          ),
+        ),
+      );
+    });
+
     test('fails on an unknown ref, cleaning up', () async {
       final before = Directory.systemTemp
           .listSync()
@@ -430,11 +448,9 @@ void main() {
       await expectLater(
         backend.readFiles(repo, 'no-such-branch', {'a'}),
         throwsA(
-          isA<BackendException>().having(
-            (e) => e.message,
-            'message',
-            contains('git fetch'),
-          ),
+          isA<BackendException>()
+              .having((e) => e.message, 'message', contains('git fetch'))
+              .having((e) => e.isTransient, 'isTransient', isFalse),
         ),
       );
       expect(

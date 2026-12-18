@@ -327,7 +327,7 @@ abstract base class DatasetCommand extends Command<int> {
   /// A leftover folder would keep its old spelling on the default macOS and
   /// Windows disks, so a file renamed from `cases/a.json` to `Cases/a.json`
   /// would be copied back under `cases`.
-  /// 
+  ///
   /// Deletes the folders above [file] that are left empty, up to [dest].
   static void _deleteEmptyParents(String file, String dest) {
     for (

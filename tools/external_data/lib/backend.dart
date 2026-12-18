@@ -453,12 +453,28 @@ final class GitBackend extends _ReadingBackend {
       },
     );
     if (exitCode != 0) {
+      final error = (await stderr).trim();
       throw BackendException(
-        'git ${arguments.join(' ')} failed ($exitCode): ${(await stderr).trim()}',
+        'git ${arguments.join(' ')} failed ($exitCode): $error',
+        isTransient: _connectionErrors.any(error.contains),
       );
     }
     return (await stdout).takeBytes();
   }
+
+  /// What git prints when the connection to the remote failed, rather than
+  /// the remote refusing the request.
+  static const _connectionErrors = [
+    'Could not resolve host',
+    'Failed to connect to',
+    'Connection reset',
+    'Connection timed out',
+    'Operation timed out',
+    'The remote end hung up unexpectedly',
+    'early EOF',
+    'RPC failed; curl',
+    'unexpected disconnect',
+  ];
 }
 
 extension on Uint8List {
