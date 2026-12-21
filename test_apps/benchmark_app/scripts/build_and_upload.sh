@@ -8,7 +8,7 @@
 # Usage:
 #   scripts/build_and_upload.sh android|ios [--upload]
 #
-# Reads credentials from benchmark_config.json (see benchmark_config.example.json).
+# Bundles the credentials in dd.env (see dd.env.example).
 #
 # iOS needs signing: set EXPORT_OPTIONS_PLIST to an exportOptions.plist with a
 # development or ad-hoc method, and have the certificate and provisioning
@@ -33,8 +33,8 @@ if [[ "$platform" != "android" && "$platform" != "ios" ]]; then
   exit 1
 fi
 
-if [[ ! -f benchmark_config.json ]]; then
-  echo "benchmark_config.json is missing. Copy benchmark_config.example.json and fill it in." >&2
+if [[ ! -f dd.env ]]; then
+  echo "dd.env is missing. Copy dd.env.example and fill it in." >&2
   exit 1
 fi
 
@@ -45,7 +45,6 @@ mkdir -p "$artifacts"
 # Always release mode: debug builds run Dart in JIT and measure nothing useful.
 flutter_args=(
   --release
-  --dart-define-from-file=benchmark_config.json
   --dart-define=BENCHMARK_BUILD_ID="$build_id"
   --build-name=1.0.0
 )

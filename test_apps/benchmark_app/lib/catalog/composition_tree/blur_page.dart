@@ -1,7 +1,12 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 class BlurPage extends StatelessWidget {
@@ -9,13 +14,12 @@ class BlurPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EffectPage(
+    return CatalogScreen(
       title: 'Gaussian blur',
-      cases: [
+      children: [
         EffectCase(
           id: 'blur_image_filtered_4',
           title: 'ImageFiltered blur σ=4',
-          expected: 'layer + gaussianBlur(radius: 4)',
           child: ImageFiltered(
             imageFilter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
             child: const SampleContent(),
@@ -24,9 +28,6 @@ class BlurPage extends StatelessWidget {
         EffectCase(
           id: 'blur_anisotropic',
           title: 'Anisotropic blur σx=10 σy=0',
-          expected:
-              'schema has a single radius: documents the lossy case '
-              '(expect max/avg or skipped)',
           child: ImageFiltered(
             imageFilter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 0),
             child: const SampleContent(),
@@ -35,9 +36,6 @@ class BlurPage extends StatelessWidget {
         EffectCase(
           id: 'blur_backdrop',
           title: 'BackdropFilter (frosted glass)',
-          expected:
-              'backdrop blur: blurs what is BEHIND, not the child. '
-              'Not expressible as a layer modifier; record what the recorder does',
           child: const _FrostedGlass(),
         ),
       ],

@@ -44,9 +44,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Benchmark credentials (see benchmark_config.example.json)
-benchmark_config.json
+# Benchmark credentials (see dd.env.example)
+dd.env
 # Benchmark build outputs
 /artifacts/
-# Synthetics upload keys (see README)
+# Local Synthetics upload keys
 synthetics.env

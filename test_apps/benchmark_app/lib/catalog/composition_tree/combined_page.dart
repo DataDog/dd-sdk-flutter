@@ -1,7 +1,12 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 const _grayscale = <double>[
@@ -19,13 +24,12 @@ class CombinedPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EffectPage(
+    return CatalogScreen(
       title: 'Combined & nested',
-      cases: [
+      children: [
         EffectCase(
           id: 'combo_clip_then_blur',
           title: 'Blur(ClipOval(content))',
-          expected: 'clip applied first, then blur: edges of the oval are soft',
           child: ImageFiltered(
             imageFilter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
             child: const ClipOval(child: SampleContent()),
@@ -34,7 +38,6 @@ class CombinedPage extends StatelessWidget {
         EffectCase(
           id: 'combo_blur_then_clip',
           title: 'ClipOval(Blur(content))',
-          expected: 'blur applied first, then clip: edges of the oval are sharp',
           child: ClipOval(
             child: ImageFiltered(
               imageFilter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
@@ -45,9 +48,6 @@ class CombinedPage extends StatelessWidget {
         EffectCase(
           id: 'combo_deep_nesting',
           title: '5-level nesting',
-          expected:
-              'clip > opacity > blur > colorMatrix > mask: deep layer tree, '
-              'stable ids',
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: Opacity(
@@ -73,7 +73,6 @@ class CombinedPage extends StatelessWidget {
         EffectCase(
           id: 'combo_siblings',
           title: 'Sibling layers with different effects',
-          expected: 'one parent, three child layers in back-to-front order',
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [

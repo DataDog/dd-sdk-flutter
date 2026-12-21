@@ -33,8 +33,11 @@ final class BenchmarkRunnerPlugin: NSObject, FlutterPlugin {
             ])
 
         case "startVitals":
-            guard let args = call.arguments as? [String: Any] else {
-                return result(FlutterError(code: "bad_args", message: "Expected a map", details: nil))
+            guard
+                let args = call.arguments as? [String: Any],
+                let intervalSeconds = args["intervalSeconds"] as? Int
+            else {
+                return result(FlutterError(code: "bad_args", message: "Expected intervalSeconds", details: nil))
             }
             if vitals == nil {
                 let uploader = MetricsUploader(
@@ -44,7 +47,7 @@ final class BenchmarkRunnerPlugin: NSObject, FlutterPlugin {
                 let vitals = BenchmarkVitals(
                     uploader: uploader,
                     tags: (args["tags"] as? [String] ?? []) + Self.deviceTags(),
-                    interval: TimeInterval(args["intervalSeconds"] as? Int ?? 10)
+                    interval: TimeInterval(intervalSeconds)
                 )
                 vitals.start()
                 self.vitals = vitals

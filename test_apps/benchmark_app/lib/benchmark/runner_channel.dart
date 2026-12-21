@@ -11,49 +11,46 @@ import 'package:flutter/services.dart';
 /// The hosts sample CPU and memory on a background thread and submit them to
 /// the Datadog metrics intake. Sampling stays native so the measurement
 /// doesn't run on the Flutter UI thread it is measuring.
-class BenchmarkRunnerChannel {
-  const BenchmarkRunnerChannel._();
-
+abstract final class BenchmarkRunnerChannel {
   static const _channel = MethodChannel('com.datadoghq.benchmarks/runner');
 
-  /// The scenario and run the host was launched with. Keys: `scenario`, `run`.
-  static Future<Map<String, String?>> launchArguments() async {
-    try {
-      final result = await _channel.invokeMapMethod<String, String?>('getLaunchArguments');
-      return result ?? const {};
-    } on MissingPluginException {
-      return const {};
-    }
+  /// The scenario and run the host was launched with.
+  static Future<({String? scenario, String? run})> launchArguments() async {
+    final arguments = await _invoke<Map<Object?, Object?>>('getLaunchArguments');
+    return (scenario: arguments?['scenario'] as String?, run: arguments?['run'] as String?);
   }
 
-  /// Starts sampling the vitals and uploading them every [intervalSeconds].
+  /// Starts sampling the vitals and uploading them every [interval].
   static Future<void> startVitals({
     required String apiKey,
     required String site,
     required List<String> tags,
-    int intervalSeconds = 10,
-  }) async {
-    await _channel.invokeMethod<void>('startVitals', {
-      'apiKey': apiKey,
-      'site': site,
-      'tags': tags,
-      'intervalSeconds': intervalSeconds,
-    });
-  }
+    required Duration interval,
+  }) => _invoke<void>('startVitals', {
+    'apiKey': apiKey,
+    'site': site,
+    'tags': tags,
+    'intervalSeconds': interval.inSeconds,
+  });
 
   /// Adds gauges measured in Dart (frame timings, tour progress) to the next
   /// upload. Names are full metric names.
   static Future<void> recordGauges(Map<String, double> gauges) async {
     if (gauges.isEmpty) return;
+    await _invoke<void>('recordGauges', {
+      'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      'gauges': gauges,
+    });
+  }
+
+  static Future<T?> _invoke<T>(String method, [Object? arguments]) async {
     try {
-      await _channel.invokeMethod<void>('recordGauges', {
-        'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        'gauges': gauges,
-      });
+      return await _channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
-      // No native vitals (e.g. before the host side is added): drop the gauges.
+      debugPrint('[Benchmark] $method: no native benchmark code on this platform.');
     } on PlatformException catch (e) {
-      debugPrint('[Benchmark] recordGauges failed: $e');
+      debugPrint('[Benchmark] $method failed: $e');
     }
+    return null;
   }
 }

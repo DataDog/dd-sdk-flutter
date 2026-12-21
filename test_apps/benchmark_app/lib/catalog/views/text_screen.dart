@@ -1,3 +1,7 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/material.dart';
 
 import 'package:benchmark_app/catalog/catalog.dart';
@@ -65,7 +69,7 @@ class TextScreen extends StatelessWidget {
           ),
         ),
         CatalogGroup(
-          label: 'Colours',
+          label: 'Colors',
           child: Wrap(
             spacing: 16,
             runSpacing: 4,
@@ -125,7 +129,7 @@ class TextScreen extends StatelessWidget {
                 ),
                 const TextSpan(text: ', '),
                 const TextSpan(
-                  text: 'coloured',
+                  text: 'colored',
                   style: TextStyle(color: Colors.indigo),
                 ),
                 const TextSpan(text: ', '),

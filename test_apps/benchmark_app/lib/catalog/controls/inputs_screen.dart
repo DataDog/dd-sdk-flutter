@@ -1,3 +1,7 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -51,7 +55,7 @@ class _InputsScreenState extends State<InputsScreen> {
                 value: _cupertinoSwitch,
                 onChanged: (v) => setState(() => _cupertinoSwitch = v),
               ),
-              Checkbox(value: _checkbox, onChanged: (v) => setState(() => _checkbox = v!)),
+              Checkbox(value: _checkbox, onChanged: (v) => setState(() => _checkbox = v ?? false)),
               Checkbox(
                 tristate: true,
                 value: _tristate,
@@ -59,7 +63,7 @@ class _InputsScreenState extends State<InputsScreen> {
               ),
               CupertinoCheckbox(
                 value: _cupertinoCheckbox,
-                onChanged: (v) => setState(() => _cupertinoCheckbox = v!),
+                onChanged: (v) => setState(() => _cupertinoCheckbox = v ?? false),
               ),
               const Switch(value: true, onChanged: null),
             ],
@@ -69,7 +73,7 @@ class _InputsScreenState extends State<InputsScreen> {
           label: 'Radios',
           child: RadioGroup<int>(
             groupValue: _radio,
-            onChanged: (v) => setState(() => _radio = v!),
+            onChanged: (v) => setState(() => _radio = v ?? _radio),
             child: const Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
@@ -115,7 +119,7 @@ class _InputsScreenState extends State<InputsScreen> {
               CupertinoSlidingSegmentedControl<String>(
                 groupValue: _sliding,
                 children: const {'Map': Text('Map'), 'Transit': Text('Transit'), 'Satellite': Text('Satellite')},
-                onValueChanged: (v) => setState(() => _sliding = v!),
+                onValueChanged: (v) => setState(() => _sliding = v ?? _sliding),
               ),
             ],
           ),

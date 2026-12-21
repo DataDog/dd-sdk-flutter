@@ -1,5 +1,10 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 class ClipPage extends StatelessWidget {
@@ -7,13 +12,12 @@ class ClipPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EffectPage(
+    return CatalogScreen(
       title: 'Clipping',
-      cases: [
+      children: [
         const EffectCase(
           id: 'clip_rrect',
           title: 'ClipRRect radius 24',
-          expected: 'clip path with arcs/curves for rounded corners',
           child: ClipRRect(
             borderRadius: BorderRadius.all(Radius.circular(24)),
             child: SampleContent(),
@@ -22,19 +26,16 @@ class ClipPage extends StatelessWidget {
         const EffectCase(
           id: 'clip_oval',
           title: 'ClipOval',
-          expected: 'clip path ellipse',
           child: ClipOval(child: SampleContent()),
         ),
         const EffectCase(
           id: 'clip_path_star',
           title: 'ClipPath star',
-          expected: 'clip with arbitrary polygon path, fillRule nonzero',
           child: ClipPath(clipper: _StarClipper(), child: SampleContent()),
         ),
         const EffectCase(
           id: 'clip_path_evenodd',
           title: 'ClipPath donut (evenOdd)',
-          expected: 'clip path with fillRule: evenodd (hole in the middle)',
           child: ClipPath(clipper: _DonutClipper(), child: SampleContent()),
         ),
       ],

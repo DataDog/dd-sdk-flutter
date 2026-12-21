@@ -1,5 +1,10 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 class ShadowPage extends StatelessWidget {
@@ -7,13 +12,12 @@ class ShadowPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const EffectPage(
+    return const CatalogScreen(
       title: 'Shadows',
-      cases: [
+      children: [
         EffectCase(
           id: 'shadow_box',
           title: 'BoxShadow',
-          expected: 'shadow(#00000066, offset 0,8, radius 12) with rect path',
           child: _ShadowBox(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -29,8 +33,7 @@ class ShadowPage extends StatelessWidget {
         ),
         EffectCase(
           id: 'shadow_colored_rounded',
-          title: 'Coloured shadow, rounded',
-          expected: 'shadow colour #E91E6399, rrect path',
+          title: 'Colored shadow, rounded',
           child: _ShadowBox(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -48,7 +51,6 @@ class ShadowPage extends StatelessWidget {
         EffectCase(
           id: 'shadow_multiple',
           title: 'Multiple BoxShadows',
-          expected: 'two shadow modifiers (or two layers), back-to-front order',
           child: _ShadowBox(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -71,7 +73,6 @@ class ShadowPage extends StatelessWidget {
         EffectCase(
           id: 'shadow_physical_model',
           title: 'PhysicalModel elevation 12, circle',
-          expected: 'PhysicalModelLayer: elevation shadow with oval path',
           child: PhysicalModel(
             color: Colors.white,
             elevation: 12,

@@ -3,7 +3,9 @@
 // Copyright 2026-Present Datadog, Inc.
 
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
+import 'package:datadog_session_replay/datadog_session_replay.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'package:benchmark_app/benchmark/runner_channel.dart';
 
@@ -13,52 +15,87 @@ enum BenchmarkRun {
   baseline,
 
   /// RUM plus the feature under test (Session Replay).
-  instrumented;
-
-  static BenchmarkRun? tryParse(String? value) => BenchmarkRun.values.asNameMap()[value];
+  instrumented,
 }
 
 /// The scenario measured. Each one fixes how Session Replay is configured in
-/// the [BenchmarkRun.instrumented] run
+/// the [BenchmarkRun.instrumented] run.
 enum BenchmarkScenario {
-  /// Session Replay with the SDK's default privacy
-  sessionReplay,
+  /// Session Replay with the SDK's default privacy.
+  sessionReplay(unmasked: false),
 
-  /// Nothing masked except sensitive inputs, and touches recorded
+  /// Nothing masked except sensitive inputs, and touches recorded.
   sessionReplayUnmasked,
 
   /// Like [sessionReplayUnmasked], with [TextCaptureMode.highFidelity]: every
   /// paragraph is rasterized and uploaded as an image.
-  sessionReplayHighFidelity,
+  sessionReplayHighFidelity(textCaptureMode: TextCaptureMode.highFidelity),
 
+  // TODO(composition-tree): select the composition tree recording pipeline
+  // once the Flutter SDK exposes it (iOS: featureFlags
+  // [.compositionTreeRecording: true]). Until then this records the same way
+  // as sessionReplayUnmasked.
   /// Like [sessionReplayUnmasked], recorded with the composition tree pipeline.
   sessionReplayCompositionTree;
 
-  static BenchmarkScenario? tryParse(String? value) => BenchmarkScenario.values.asNameMap()[value];
+  const BenchmarkScenario({this.unmasked = true, this.textCaptureMode = TextCaptureMode.standard});
+
+  final bool unmasked;
+  final TextCaptureMode textCaptureMode;
+
+  DatadogSessionReplayConfiguration get sessionReplayConfiguration => unmasked
+      ? DatadogSessionReplayConfiguration(
+          replaySampleRate: 100,
+          textAndInputPrivacyLevel: TextAndInputPrivacyLevel.maskSensitiveInputs,
+          imagePrivacyLevel: ImagePrivacyLevel.maskNone,
+          touchPrivacyLevel: TouchPrivacyLevel.show,
+          textCaptureMode: textCaptureMode,
+        )
+      : DatadogSessionReplayConfiguration(replaySampleRate: 100);
 }
 
-/// Credentials and settings compiled into the app with
-/// `--dart-define-from-file=benchmark_config.json`. See README.md.
-class BenchmarkCredentials {
-  const BenchmarkCredentials._();
+/// Credentials and settings read from the `dd.env` asset.
+@immutable
+final class BenchmarkConfig {
+  const BenchmarkConfig._({
+    required this.clientToken,
+    required this.applicationId,
+    required this.apiKey,
+    required this.env,
+    required this.site,
+  });
 
-  static const clientToken = String.fromEnvironment('DD_CLIENT_TOKEN');
-  static const applicationId = String.fromEnvironment('DD_APPLICATION_ID');
+  static Future<BenchmarkConfig> load() async {
+    await dotenv.load(fileName: 'dd.env', isOptional: true);
+    String read(String name, {String fallback = ''}) {
+      final value = dotenv.maybeGet(name)?.trim() ?? '';
+      return value.isEmpty ? fallback : value;
+    }
+
+    return BenchmarkConfig._(
+      clientToken: read('DD_CLIENT_TOKEN'),
+      applicationId: read('DD_APPLICATION_ID'),
+      apiKey: read('DD_API_KEY'),
+      env: read('DD_ENV', fallback: 'benchmarks'),
+      site: DatadogSite.values.asNameMap()[read('DD_SITE')] ?? DatadogSite.us1,
+    );
+  }
+
+  final String clientToken;
+  final String applicationId;
 
   /// API key used to submit the vitals metrics (not the RUM client token).
-  static const apiKey = String.fromEnvironment('DD_API_KEY');
-  static const env = String.fromEnvironment('DD_ENV', defaultValue: 'benchmarks');
-  static const _siteName = String.fromEnvironment('DD_SITE', defaultValue: 'us1');
+  final String apiKey;
+  final String env;
 
-  /// Identifies the build in metric tags, usually the commit SHA.
+  /// The site for both the SDK and the vitals upload.
+  final DatadogSite site;
+
+  /// Identifies the build in metric tags, usually the commit SHA. The build
+  /// script sets it with `--dart-define`, since it changes with every build.
   static const buildId = String.fromEnvironment('BENCHMARK_BUILD_ID', defaultValue: 'local');
 
-  /// The site for both the SDK and the vitals upload. `DD_SITE` takes a
-  /// [DatadogSite] name; `us1_fed` is accepted for GovCloud too.
-  static DatadogSite get site =>
-      _siteName == 'us1_fed' ? DatadogSite.us1Fed : DatadogSite.values.asNameMap()[_siteName] ?? DatadogSite.us1;
-
-  static bool get hasSdkCredentials => clientToken.isNotEmpty && applicationId.isNotEmpty;
+  bool get hasSdkCredentials => clientToken.isNotEmpty && applicationId.isNotEmpty;
 }
 
 /// The scenario and run selected for this launch.
@@ -81,23 +118,23 @@ final class BenchmarkLaunch {
   /// scenario is selected: the app then runs the catalog with no SDK.
   static Future<BenchmarkLaunch?> resolve() async {
     final native = await BenchmarkRunnerChannel.launchArguments();
-    final scenarioName = native['scenario'] ?? const String.fromEnvironment('BENCHMARK_SCENARIO');
-    final runName = native['run'] ?? const String.fromEnvironment('BENCHMARK_RUN');
+    final scenarioName = native.scenario ?? const String.fromEnvironment('BENCHMARK_SCENARIO');
+    final runName = native.run ?? const String.fromEnvironment('BENCHMARK_RUN');
 
-    final scenario = BenchmarkScenario.tryParse(scenarioName);
-    final run = BenchmarkRun.tryParse(runName);
-    if (scenario == null || run == null) {
-      if (scenarioName.isNotEmpty || runName.isNotEmpty) {
-        // ignore: avoid_print
-        print(
-          '[Benchmark] Unknown scenario "$scenarioName" or run "$runName". '
-          'Scenarios: ${BenchmarkScenario.values.map((e) => e.name).join(', ')}. '
-          'Runs: ${BenchmarkRun.values.map((e) => e.name).join(', ')}.',
-        );
-      }
-      return null;
+    if ((BenchmarkScenario.values.asNameMap()[scenarioName], BenchmarkRun.values.asNameMap()[runName]) case (
+      final scenario?,
+      final run?,
+    )) {
+      return BenchmarkLaunch(scenario: scenario, run: run);
     }
-    return BenchmarkLaunch(scenario: scenario, run: run);
+    if (scenarioName.isNotEmpty || runName.isNotEmpty) {
+      debugPrint(
+        '[Benchmark] Unknown scenario "$scenarioName" or run "$runName". '
+        'Scenarios: ${BenchmarkScenario.values.map((e) => e.name).join(', ')}. '
+        'Runs: ${BenchmarkRun.values.map((e) => e.name).join(', ')}.',
+      );
+    }
+    return null;
   }
 
   @override

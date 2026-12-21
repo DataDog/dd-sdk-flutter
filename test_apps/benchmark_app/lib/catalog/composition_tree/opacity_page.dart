@@ -1,5 +1,10 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 class OpacityPage extends StatelessWidget {
@@ -7,27 +12,22 @@ class OpacityPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const EffectPage(
+    return const CatalogScreen(
       title: 'Opacity',
-      cases: [
+      children: [
         EffectCase(
           id: 'opacity_half',
           title: 'Opacity(0.5)',
-          expected: 'layer + opacity(0.5); children keep full alpha',
           child: Opacity(opacity: 0.5, child: SampleContent()),
         ),
         EffectCase(
           id: 'opacity_group_overlap',
           title: 'Group opacity over overlapping children',
-          expected:
-              'single layer opacity(0.5): overlap must NOT look darker '
-              '(per-wireframe alpha would be wrong)',
           child: Opacity(opacity: 0.5, child: _OverlappingCircles()),
         ),
         EffectCase(
           id: 'opacity_nested',
           title: 'Nested Opacity(0.7) > Opacity(0.5)',
-          expected: 'two nested layers, effective alpha 0.35 on inner content',
           child: Opacity(
             opacity: 0.7,
             child: Row(

@@ -5,11 +5,11 @@ starting with Session Replay. It runs in [Mobile App Testing](https://docs.datad
 the same way as the iOS (`dd-sdk-ios/BenchmarkTests`) and Android
 (`dd-sdk-android/sample/benchmark`) benchmark runners.
 
-The app is a widget catalog: Controls and Views screens, plus a 
-**Composition Tree** section whose pages use Flutter compositing effects 
-(opacity, blur, color filters, clips, shadows, masks, blend modes, nesting, 
-animations). Everything except one network image (Images screen) is bundled, 
-so every run draws the same thing. Photos come from:
+The app is a widget catalog: Controls and Views screens, plus a
+**Composition Tree** section whose pages use Flutter compositing effects
+(opacity, blur, color filters, clips, shadows, masks, blend modes, nesting,
+animations). Everything except one network image (Images screen) is bundled,
+so every run draws the same thing. Photos come from
 [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app) (MIT, see
 [WONDEROUS_LICENSE](WONDEROUS_LICENSE)).
 
@@ -70,7 +70,7 @@ Comparing `instrumented` with `baseline` isolates Session Replay.
 
 \* The Flutter SDK doesn't expose the pipeline yet, so this currently records
 like `sessionReplayUnmasked` (`TODO(composition-tree)` in
-`lib/benchmark/datadog_setup.dart`).
+`lib/benchmark/benchmark_config.dart`).
 
 Without a scenario, the app shows the catalog with no SDK and no tour.
 
@@ -93,19 +93,29 @@ All metrics are gauges tagged with `scenario`, `run`, `platform`,
 | `flutter.benchmark.frame.raster.p50/p90/p99/max` | Frame raster time, in ms                                           |
 | `flutter.benchmark.frame.jank`              | % of frames over the display's frame budget                              |
 | `flutter.benchmark.frame.rate`              | Frames Flutter produced per second                                       |
+| `flutter.benchmark.tour.laps` / `.failures` | Tour progress. Check that both runs did the same work                    |
 
 Native frame counters (CADisplayLink, Choreographer) follow the display, not
 the frames Flutter renders, so frame data comes from Flutter's `FrameTiming`.
 
 ## Credentials
 
-Copy `benchmark_config.example.json` to `benchmark_config.json` (git-ignored)
-and fill it in. It is compiled into the app with `--dart-define-from-file`:
+Copy `dd.env.example` to `dd.env` (git-ignored) and fill it in. The app
+bundles it as an asset and reads it at startup, like the other apps in this
+repo:
 
 * `DD_CLIENT_TOKEN`, `DD_APPLICATION_ID`: where the SDK under test sends RUM
   and replays.
 * `DD_API_KEY`: used to submit the benchmark metrics. Without it, vitals are
   only logged (`[Benchmark] cpu=…` in the device logs).
+* `DD_SITE` (a `DatadogSite` name, default `us1`) and `DD_ENV` (default
+  `benchmarks`).
+
+`dd.env` must exist to build. `melos prepare` (`melos generate_env`) writes it
+from the `DD_CLIENT_TOKEN` and `DD_APPLICATION_ID` environment variables, like
+for the other apps, and overwrites it: add `DD_API_KEY` again after running it.
+The build script passes the build ID (`BENCHMARK_BUILD_ID`) with
+`--dart-define`, since it changes with every build.
 
 Without SDK credentials, the SDK still runs with a placeholder token, but its
 uploads are rejected.
@@ -118,7 +128,7 @@ fine for checking that the app starts the run.
 
 ```bash
 cd test_apps/benchmark_app
-flutter run --release --dart-define-from-file=benchmark_config.json \
+flutter run --release \
   --dart-define=BENCHMARK_SCENARIO=sessionReplay --dart-define=BENCHMARK_RUN=instrumented
 ```
 
@@ -165,7 +175,7 @@ split by `run`.
 
 | Path | Purpose |
 |---|---|
-| `lib/main.dart` | Starts the app through `Benchmark.run` |
+| `lib/main.dart` | Starts the app through `runBenchmark` |
 | `lib/benchmark/` | Launch arguments, SDK setup per run, vitals, frame timings |
 | `lib/catalog/` | The catalog: `controls/`, `views/`, `composition_tree/` |
 | `ios/Runner/Benchmark/`, `android/.../benchmark/` | Native launch arguments, CPU/memory sampling, metrics upload |

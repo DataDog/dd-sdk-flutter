@@ -3,19 +3,11 @@
 // Copyright 2026-Present Datadog, Inc.
 
 import 'package:benchmark_app/benchmark/benchmark.dart';
-import 'package:benchmark_app/benchmark/datadog_setup.dart';
-import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:flutter/widgets.dart';
 
 /// The run (scenario + baseline/instrumented) comes from the launch arguments
 /// Synthetics passes, or from `--dart-define` locally; see README.md.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  await Benchmark.run(
-    app: (launch, navigatorObservers) => BenchmarkAppRoot(
-      launch: launch,
-      child: CatalogApp(title: 'Catalog', navigatorObservers: navigatorObservers),
-    ),
-  );
+  await runBenchmark();
 }

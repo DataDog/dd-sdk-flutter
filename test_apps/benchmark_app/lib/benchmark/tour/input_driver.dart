@@ -12,25 +12,21 @@ import 'package:flutter/widgets.dart';
 
 /// Drives the app the way a finger would, from inside the app.
 class InputDriver {
-  InputDriver();
-
   static const _device = 42;
   static const _frame = Duration(milliseconds: 16);
 
   int _nextPointer = 1000;
   final Stopwatch _clock = Stopwatch()..start();
 
-  FlutterView get _view => WidgetsBinding.instance.platformDispatcher.implicitView!;
+  FlutterView get _view => WidgetsBinding.instance.platformDispatcher.views.first;
 
   Size get screenSize => _view.physicalSize / _view.devicePixelRatio;
-
-  Offset at(double x, double y) => Offset(screenSize.width * x, screenSize.height * y);
 
   Duration get _now => _clock.elapsed;
 
   void _dispatch(PointerEvent event) => GestureBinding.instance.handlePointerEvent(event);
 
-  Future<void> tap(Offset position, {Duration hold = const Duration(milliseconds: 70)}) async {
+  Future<void> tap(Offset position) async {
     final pointer = _nextPointer++;
     _dispatch(PointerAddedEvent(timeStamp: _now, position: position, device: _device, viewId: _view.viewId));
     _dispatch(
@@ -42,7 +38,7 @@ class InputDriver {
         viewId: _view.viewId,
       ),
     );
-    await Future<void>.delayed(hold);
+    await Future<void>.delayed(const Duration(milliseconds: 70));
     _dispatch(
       PointerUpEvent(timeStamp: _now, pointer: pointer, position: position, device: _device, viewId: _view.viewId),
     );
@@ -58,7 +54,6 @@ class InputDriver {
     Offset to, {
     Duration duration = const Duration(milliseconds: 300),
     bool settle = false,
-    Curve curve = Curves.linear,
   }) async {
     final pointer = _nextPointer++;
     _dispatch(PointerAddedEvent(timeStamp: _now, position: from, device: _device, viewId: _view.viewId));
@@ -70,7 +65,7 @@ class InputDriver {
     var last = from;
     for (var i = 1; i <= steps; i++) {
       await Future<void>.delayed(_frame);
-      final position = Offset.lerp(from, to, curve.transform(i / steps))!;
+      final position = from + (to - from) * (i / steps);
       _dispatch(
         PointerMoveEvent(
           timeStamp: _now,
@@ -134,11 +129,10 @@ class InputDriver {
 
     void visit(Element element) {
       if (found != null) return;
-      if (element is StatefulElement &&
-          element.state is S &&
-          (where == null || where(element.state as S)) &&
-          _hittableCenter(element) != null) {
-        found = element.state as S;
+      if (element case StatefulElement(
+        :final S state,
+      ) when (where == null || where(state)) && _hittableCenter(element) != null) {
+        found = state;
         return;
       }
       element.visitChildren(visit);
@@ -157,15 +151,12 @@ class InputDriver {
 
     final result = HitTestResult();
     WidgetsBinding.instance.hitTestInView(result, center, _view.viewId);
-    for (final entry in result.path) {
-      if (identical(entry.target, renderObject)) return center;
-    }
-    return null;
+    return result.path.any((entry) => identical(entry.target, renderObject)) ? center : null;
   }
 
   /// Types [text] into the visible text field one character at a time, the
   /// way the platform keyboard reports edits, then submits it.
-  Future<bool> typeText(String text, {Duration perChar = const Duration(milliseconds: 140)}) async {
+  Future<bool> typeText(String text) async {
     final field = findState<EditableTextState>();
     if (field == null) return false;
     var value = const TextEditingValue();
@@ -176,7 +167,7 @@ class InputDriver {
         selection: TextSelection.collapsed(offset: next.length),
       );
       field.updateEditingValue(value);
-      await Future<void>.delayed(perChar);
+      await Future<void>.delayed(const Duration(milliseconds: 140));
     }
     field.performAction(field.widget.textInputAction ?? TextInputAction.done);
     return true;

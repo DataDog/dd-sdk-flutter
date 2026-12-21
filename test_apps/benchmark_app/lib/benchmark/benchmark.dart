@@ -12,85 +12,89 @@ import 'package:benchmark_app/benchmark/datadog_setup.dart';
 import 'package:benchmark_app/benchmark/frame_stats.dart';
 import 'package:benchmark_app/benchmark/runner_channel.dart';
 import 'package:benchmark_app/benchmark/tour/catalog_tour.dart';
+import 'package:benchmark_app/catalog/catalog.dart';
+
+/// How often the vitals are uploaded.
+const _reportInterval = Duration(seconds: 10);
+
+const _title = 'Catalog';
 
 /// Entry point of the benchmark: picks the run from the launch arguments,
-/// starts the vitals, sets up the Datadog SDK and runs the app.
-class Benchmark {
-  const Benchmark._();
+/// starts the vitals, sets up the Datadog SDK, runs the catalog and plays the
+/// tour. Without a scenario, runs the plain catalog: no SDK, no vitals, no
+/// tour.
+Future<void> runBenchmark() async {
+  final launch = await BenchmarkLaunch.resolve();
+  if (launch == null) {
+    runApp(const CatalogApp(title: _title));
+    return;
+  }
+  debugPrint('[Benchmark] Starting $launch');
+  final config = await BenchmarkConfig.load();
 
-  /// How often the vitals are uploaded.
-  static const _reportInterval = Duration(seconds: 10);
+  // Start measuring before the SDK starts, so its startup cost is included.
+  await _startVitals(launch, config);
 
-  /// Runs the app. [app] builds the root widget for the launch (`null` when no
-  /// scenario was selected), with the navigator observers the run needs.
-  static Future<void> run({
-    required Widget Function(BenchmarkLaunch? launch, List<NavigatorObserver> navigatorObservers) app,
-  }) async {
-    final launch = await BenchmarkLaunch.resolve();
-    if (launch == null) {
-      // Plain catalog: no SDK, no vitals, no tour.
-      runApp(app(null, const []));
-      return;
-    }
-    debugPrint('[Benchmark] Starting $launch');
+  if (!config.hasSdkCredentials) {
+    debugPrint(
+      '[Benchmark] DD_CLIENT_TOKEN / DD_APPLICATION_ID are not set in dd.env: '
+      'the SDK runs, but its uploads are rejected (see README.md).',
+    );
+  }
 
-    // Start measuring before the SDK starts, so its startup cost is included.
-    await _startVitals(launch);
+  await DatadogSdk.runApp(datadogConfiguration(launch, config), TrackingConsent.granted, () async {
+    final datadog = DatadogSdk.instance;
+    datadog.rum?.addAttribute('benchmark.scenario', launch.scenario.name);
+    datadog.rum?.addAttribute('benchmark.run', launch.run.name);
+    datadog.rum?.addAttribute('benchmark.build', BenchmarkConfig.buildId);
 
-    if (!BenchmarkCredentials.hasSdkCredentials) {
-      debugPrint(
-        '[Benchmark] DD_CLIENT_TOKEN / DD_APPLICATION_ID are not set: the SDK '
-        'runs, but its uploads are rejected. Build with '
-        '--dart-define-from-file=benchmark_config.json (see README.md).',
-      );
-    }
+    final tour = CatalogTour();
+    runApp(
+      BenchmarkAppRoot(
+        launch: launch,
+        child: CatalogApp(
+          title: _title,
+          // Session Replay records inside RUM views, so both runs track them.
+          navigatorObservers: [
+            DatadogNavigationObserver(datadogSdk: datadog),
+            tour.navigatorObserver,
+          ],
+        ),
+      ),
+    );
+    _startTour(tour);
+  });
+}
 
-    await DatadogSdk.runApp(datadogConfiguration(launch), TrackingConsent.granted, () async {
-      final rum = DatadogSdk.instance.rum;
-      rum?.addAttribute('benchmark.scenario', launch.scenario.name);
-      rum?.addAttribute('benchmark.run', launch.run.name);
-      rum?.addAttribute('benchmark.build', BenchmarkCredentials.buildId);
+Future<void> _startVitals(BenchmarkLaunch launch, BenchmarkConfig config) {
+  if (config.apiKey.isEmpty) {
+    debugPrint('[Benchmark] DD_API_KEY is not set in dd.env: vitals are sampled but not uploaded.');
+  }
+  return BenchmarkRunnerChannel.startVitals(
+    apiKey: config.apiKey,
+    site: config.site.name,
+    interval: _reportInterval,
+    tags: [
+      'scenario:${launch.scenario.name}',
+      'run:${launch.run.name}',
+      'env:${config.env}',
+      'build:${BenchmarkConfig.buildId}',
+      'sdk_version:${DatadogSdk.sdkVersion}',
+      'flutter_mode:${kReleaseMode ? 'release' : (kProfileMode ? 'profile' : 'debug')}',
+    ],
+  );
+}
 
-      final tour = CatalogTour();
-      runApp(app(launch, [...benchmarkNavigatorObservers(), tour.navigatorObserver]));
-      _startTour(tour);
+void _startTour(CatalogTour tour) {
+  final frames = FrameStats()..start();
+
+  Timer.periodic(_reportInterval, (_) {
+    BenchmarkRunnerChannel.recordGauges({
+      ...frames.drain(),
+      'flutter.benchmark.tour.laps': tour.laps.toDouble(),
+      'flutter.benchmark.tour.failures': tour.failures.toDouble(),
     });
-  }
+  });
 
-  static Future<void> _startVitals(BenchmarkLaunch launch) async {
-    if (BenchmarkCredentials.apiKey.isEmpty) {
-      debugPrint('[Benchmark] DD_API_KEY is not set: vitals are sampled but not uploaded.');
-    }
-    try {
-      await BenchmarkRunnerChannel.startVitals(
-        apiKey: BenchmarkCredentials.apiKey,
-        site: BenchmarkCredentials.site.name,
-        intervalSeconds: _reportInterval.inSeconds,
-        tags: [
-          'scenario:${launch.scenario.name}',
-          'run:${launch.run.name}',
-          'env:${BenchmarkCredentials.env}',
-          'build:${BenchmarkCredentials.buildId}',
-          'sdk_version:${DatadogSdk.sdkVersion}',
-          'flutter_mode:${kReleaseMode ? 'release' : (kProfileMode ? 'profile' : 'debug')}',
-        ],
-      );
-    } catch (e) {
-      debugPrint('[Benchmark] Could not start vitals: $e');
-    }
-  }
-
-  static void _startTour(CatalogTour tour) {
-    final frames = FrameStats()..start();
-
-    Timer.periodic(_reportInterval, (_) {
-      BenchmarkRunnerChannel.recordGauges({
-        ...frames.drain(),
-        'flutter.benchmark.tour.laps': tour.laps.toDouble(),
-        'flutter.benchmark.tour.failures': tour.failures.toDouble(),
-      });
-    });
-
-    unawaited(tour.run());
-  }
+  unawaited(tour.run());
 }

@@ -1,34 +1,14 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'package:benchmark_app/assets.dart';
 
-/// Scaffold shared by every composition tree page: a scrollable list of [EffectCase]s.
-class EffectPage extends StatelessWidget {
-  const EffectPage({super.key, required this.title, required this.cases});
-
-  final String title;
-  final List<Widget> cases;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          for (final c in cases) ...[c, const SizedBox(height: 16)],
-        ],
-      ),
-    );
-  }
-}
-
-/// One labelled test case. [id] becomes the widget key (`case_<id>`) so tests
-/// can locate it, and [expected] documents what the recorder should emit.
-///
-/// The case is framed on a photo ([background], picked from [id] by default)
+/// One labelled effect. The case is framed on a photo ([background], picked from [id] by default)
 /// so transparency, blending and backdrop blur are visible against real
 /// image content.
 class EffectCase extends StatelessWidget {
@@ -36,7 +16,6 @@ class EffectCase extends StatelessWidget {
     super.key,
     required this.id,
     required this.title,
-    required this.expected,
     required this.child,
     this.height = 160,
     this.background,
@@ -44,7 +23,6 @@ class EffectCase extends StatelessWidget {
 
   final String id;
   final String title;
-  final String expected;
   final Widget child;
   final double height;
 
@@ -58,13 +36,8 @@ class EffectCase extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title, style: theme.textTheme.titleMedium),
-        Text(
-          expected,
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-        ),
         const SizedBox(height: 8),
         SizedBox(
-          key: ValueKey('case_$id'),
           height: height,
           width: double.infinity,
           child: ClipRRect(

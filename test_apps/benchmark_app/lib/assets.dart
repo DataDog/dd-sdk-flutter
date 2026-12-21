@@ -1,4 +1,8 @@
-/// Bundled images (from Wonderous, MIT — see assets/WONDEROUS_LICENSE).
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
+/// Bundled images (from Wonderous, MIT — see WONDEROUS_LICENSE).
 ///
 /// Downsized to stay under Session Replay's default ~800x800 decoded pixel
 /// budget, so they are uploaded rather than replaced by a "Large Image"

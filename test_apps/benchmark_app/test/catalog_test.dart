@@ -14,25 +14,23 @@ void main() {
     expect(find.text('Composition Tree'), findsOneWidget);
   });
 
-  for (final section in catalogSections) {
-    for (final item in section.items) {
-      testWidgets('${section.title} / ${item.title} builds', (tester) async {
-        await tester.binding.setSurfaceSize(const Size(390, 844));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+  for (final page in CatalogPage.values) {
+    testWidgets('${page.section.title} / ${page.title} builds', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        await tester.pumpWidget(MaterialApp(home: Builder(builder: item.builder)));
-        await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpWidget(MaterialApp(home: page.builder()));
+      await tester.pump(const Duration(milliseconds: 100));
 
-        // Scroll through so every lazily built child is built.
-        final scrollable = find.byType(Scrollable);
-        if (scrollable.evaluate().isNotEmpty) {
-          for (var i = 0; i < 30; i++) {
-            await tester.drag(scrollable.first, const Offset(0, -300));
-            await tester.pump(const Duration(milliseconds: 50));
-          }
+      // Scroll through so every lazily built child is built.
+      final scrollable = find.byType(Scrollable);
+      if (scrollable.evaluate().isNotEmpty) {
+        for (var i = 0; i < 30; i++) {
+          await tester.drag(scrollable.first, const Offset(0, -300));
+          await tester.pump(const Duration(milliseconds: 50));
         }
-        expect(tester.takeException(), isNull);
-      });
-    }
+      }
+      expect(tester.takeException(), isNull);
+    });
   }
 }

@@ -18,12 +18,12 @@ dependencies:
     path: ../../packages/datadog_session_replay
 
   cupertino_icons: ^1.0.8
+  flutter_dotenv: ^6.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  dependency_validator: ^5.0.3
 
 flutter:
   # Session Replay for Flutter only supports Swift Package Manager on iOS.
@@ -32,8 +32,10 @@ flutter:
 
   uses-material-design: true
 
-  # Photos from Wonderous (MIT, see WONDEROUS_LICENSE), downsized to fit
-  # Session Replay's default ~800x800 image budget.
   assets:
+    # Credentials and settings (git-ignored), see dd.env.example.
+    - dd.env
+    # Photos from Wonderous (MIT, see WONDEROUS_LICENSE), downsized to fit
+    # Session Replay's default ~800x800 image budget.
     - assets/photos/
     - assets/cutouts/

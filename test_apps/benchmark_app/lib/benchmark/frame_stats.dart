@@ -11,19 +11,10 @@ import 'package:flutter/scheduler.dart';
 class FrameStats {
   final List<FrameTiming> _timings = [];
   final Stopwatch _window = Stopwatch();
-  bool _started = false;
 
   void start() {
-    if (_started) return;
-    _started = true;
     _window.start();
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
-  }
-
-  void stop() {
-    if (!_started) return;
-    _started = false;
-    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
   }
 
   void _onTimings(List<FrameTiming> timings) => _timings.addAll(timings);

@@ -1,7 +1,12 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 class MaskPage extends StatefulWidget {
@@ -46,13 +51,12 @@ class _MaskPageState extends State<MaskPage> {
 
   @override
   Widget build(BuildContext context) {
-    return EffectPage(
+    return CatalogScreen(
       title: 'Masks',
-      cases: [
+      children: [
         EffectCase(
           id: 'mask_linear_fade',
           title: 'ShaderMask linear fade (dstIn)',
-          expected: 'maskImage with alpha gradient, or child layer destinationIn',
           child: ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (rect) => const LinearGradient(
@@ -64,7 +68,6 @@ class _MaskPageState extends State<MaskPage> {
         EffectCase(
           id: 'mask_radial_vignette',
           title: 'ShaderMask radial vignette',
-          expected: 'maskImage with radial alpha',
           child: ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (rect) => const RadialGradient(
@@ -77,19 +80,19 @@ class _MaskPageState extends State<MaskPage> {
         EffectCase(
           id: 'mask_image_stripes',
           title: 'ShaderMask with ImageShader',
-          expected: 'maskImage referencing an image resource (stripes)',
-          child: _stripes == null
-              ? const SizedBox(width: 200, height: 120)
-              : ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (_) => ImageShader(
-                    _stripes!,
-                    TileMode.repeated,
-                    TileMode.repeated,
-                    Matrix4.identity().storage,
-                  ),
-                  child: const SampleContent(width: 200),
-                ),
+          child: switch (_stripes) {
+            final stripes? => ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (_) => ImageShader(
+                stripes,
+                TileMode.repeated,
+                TileMode.repeated,
+                Matrix4.identity().storage,
+              ),
+              child: const SampleContent(width: 200),
+            ),
+            null => const SizedBox(width: 200, height: 120),
+          },
         ),
       ],
     );

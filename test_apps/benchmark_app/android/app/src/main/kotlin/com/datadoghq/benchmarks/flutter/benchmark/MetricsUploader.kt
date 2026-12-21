@@ -17,7 +17,7 @@ import java.net.URL
  * Submits gauges to the Datadog metrics intake
  * (https://docs.datadoghq.com/api/latest/metrics/#submit-metrics).
  *
- * Called on the vitals thread. Nothing is stored on disk or retried: a lost
+ * Called on the upload thread. Nothing is stored on disk or retried: a lost
  * upload is a gap in the graph.
  */
 internal class MetricsUploader(

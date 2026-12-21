@@ -152,7 +152,7 @@ internal class BenchmarkVitals(
                     val categorized = byCategory.values.sum()
 
                     series += MetricsUploader.Serie.gauge("flutter.benchmark.cpu", percent(total), timestamp, tags, "percent")
-                    Category.values().forEach { category ->
+                    Category.entries.forEach { category ->
                         series += MetricsUploader.Serie.gauge(
                             "flutter.benchmark.cpu.${category.metric}",
                             percent(byCategory[category] ?: 0L),

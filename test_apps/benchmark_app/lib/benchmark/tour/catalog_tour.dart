@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:benchmark_app/benchmark/tour/input_driver.dart';
+import 'package:benchmark_app/catalog/catalog.dart';
 
 /// A scripted visit of the catalog, repeated until the app is stopped.
 ///
@@ -17,82 +18,77 @@ import 'package:benchmark_app/benchmark/tour/input_driver.dart';
 /// can be compared minute by minute.
 ///
 /// Each lap opens every catalog item in menu order, uses its widgets the way
-/// a person would (taps, toggles, slider drags, typing, dialogs, menus,
-/// scrolling), and goes back to the menu. If a step can't find what it should
-/// tap, the tour counts a failure and goes back to the menu so the next item
-/// starts from a known state.
+/// a person would (taps, toggles, slider drags, typing, swipes, scrolling),
+/// and goes back to the menu. If a step can't find what it should tap, the
+/// tour counts a failure and goes back to the menu so the next item starts
+/// from a known state.
+///
+/// The tour runs inside the release app rather than with Flutter's widget test
+/// framework (`WidgetTester`, `integration_test`): the benchmark has to measure
+/// the app as users run it, in release mode on a real device, launched by
+/// Synthetics, which can't start a test runner. So it sends the pointer events
+/// itself, through `GestureBinding.handlePointerEvent` (see [InputDriver]).
 class CatalogTour {
-  CatalogTour({InputDriver? driver}) : _input = driver ?? InputDriver();
-
   /// Tracks the current route, and gives the tour a way back to the menu when
   /// a step fails. Must be in the app's `navigatorObservers`.
   NavigatorObserver get navigatorObserver => _observer;
   final _observer = _TourNavigatorObserver();
 
-  final InputDriver _input;
+  final _input = InputDriver();
 
   /// Completed laps.
-  int laps = 0;
-  int failures = 0;
-  String step = 'idle';
-  bool _running = false;
+  int get laps => _laps;
+  int _laps = 0;
+
+  /// Steps that couldn't find what they should tap.
+  int get failures => _failures;
+  int _failures = 0;
+
+  String _step = 'idle';
 
   static const _names = ['Ada Lovelace', 'Grace Hopper', 'Alan Turing', 'Katherine Johnson'];
 
+  /// Plays laps until the app is stopped.
   Future<void> run() async {
-    if (_running) return;
-    _running = true;
     await _pause(2000); // let the first frame settle
-    while (_running) {
+    while (true) {
       await _lap();
-      laps++;
-      _log('lap $laps done ($failures failed steps so far)');
+      _laps++;
+      _log('lap $_laps done ($_failures failed steps so far)');
     }
   }
-
-  void stop() => _running = false;
 
   Future<void> _lap() async {
     await _backToMenu();
 
     // Skim the whole menu, then start from the top.
-    step = 'menu';
+    _step = 'menu';
     await _readToEnd(Axis.vertical, page: 0.5, pauseMs: 700);
     await _scrollToStart(Axis.vertical, pauseMs: 400);
 
-    await _visit('buttons_chips', _buttons);
-    await _visit('inputs', _inputs);
-    await _visit('text', () => _readToEnd(Axis.vertical));
-    await _visit('images', () async {
+    await _visit(CatalogPage.buttonsChips, _buttons);
+    await _visit(CatalogPage.inputs, _inputs);
+    await _visit(CatalogPage.text, () => _readToEnd(Axis.vertical));
+    await _visit(CatalogPage.images, () async {
       await _pause(6000); // look at the photos, including the network one
       await _readToEnd(Axis.vertical, pauseMs: 3000);
     });
-    await _visit('lists_cards', _lists);
-    await _visit('navigation', _navigation);
-    for (final id in const [
-      'opacity',
-      'gaussian_blur',
-      'color_filters',
-      'clipping',
-      'shadows',
-      'masks',
-      'composite_operations',
-      'combined_nested',
-    ]) {
-      await _visit(id, () => _readToEnd(Axis.vertical));
+    await _visit(CatalogPage.listsCards, _lists);
+    await _visit(CatalogPage.navigation, _navigation);
+    for (final page in CatalogSection.compositionTree.pages) {
+      await _visit(page, page == CatalogPage.animated ? _animated : () => _readToEnd(Axis.vertical));
     }
-    await _visit('animated', _animated);
   }
 
-  /// Opens the catalog item [id], plays [screen], then goes back to the menu.
-  Future<void> _visit(String id, Future<void> Function() screen) async {
-    step = id;
-    if (!await _open(id)) return _fail('open $id');
+  /// Opens [page], plays [screen], then goes back to the menu.
+  Future<void> _visit(CatalogPage page, Future<void> Function() screen) async {
+    _step = page.name;
+    if (!await _open(page)) return _fail('open ${page.name}');
     await _pause(1500); // push transition
-    if (_route != id) return _fail('$id did not open (route: $_route)');
+    if (_route != page.name) return _fail('${page.name} did not open (route: $_route)');
     await screen();
-    if (_route != id) return _fail('$id: left the screen (route: $_route)');
-    if (!await _tapBack()) return _fail('$id: back');
+    if (_route != page.name) return _fail('${page.name}: left the screen (route: $_route)');
+    if (!await _tapBack()) return _fail('${page.name}: back');
     await _pause(1200);
   }
 
@@ -101,38 +97,38 @@ class CatalogTour {
 
   Future<void> _buttons() async {
     for (final label in const ['Elevated', 'Filled', 'Outlined', 'Plain']) {
-      await _tapOrCount(label);
+      await _tapText(label);
       await _pause(500);
     }
     // Chips: toggle the filters and the choice back and forth.
     for (final label in const ['Modern', 'Small', 'Ancient', 'Medium', 'Modern', 'Ancient']) {
-      await _tapOrCount(label);
+      await _tapText(label);
       await _pause(500);
     }
-    await _tapWidgetOrCount<FloatingActionButton>('fab');
+    await _tapWidget<FloatingActionButton>('fab');
     await _pause(800);
   }
 
   Future<void> _inputs() async {
-    await _tapWidgetOrCount<Switch>('switch', where: (w) => w.onChanged != null);
+    await _tapWidget<Switch>('switch', where: (w) => w.onChanged != null);
     await _pause(500);
-    await _tapWidgetOrCount<CupertinoSwitch>('cupertino switch');
+    await _tapWidget<CupertinoSwitch>('cupertino switch');
     await _pause(500);
-    await _tapWidgetOrCount<Checkbox>('tristate checkbox', where: (w) => w.tristate);
+    await _tapWidget<Checkbox>('tristate checkbox', where: (w) => w.tristate);
     await _pause(500);
-    await _tapWidgetOrCount<Radio<int>>('radio', where: (w) => w.value == (laps + 1) % 2);
-    await _pause(500);
-
-    await _dragWidget<Slider>('slider', dx: laps.isEven ? 90 : -90);
-    await _dragWidget<CupertinoSlider>('cupertino slider', dx: laps.isEven ? -70 : 70);
+    await _tapWidget<Radio<int>>('radio', where: (w) => w.value == (_laps + 1) % 2);
     await _pause(500);
 
-    await _revealAndTapText(laps.isEven ? 'Month' : 'Day');
+    await _dragWidget<Slider>('slider', dx: _laps.isEven ? 90 : -90);
+    await _dragWidget<CupertinoSlider>('cupertino slider', dx: _laps.isEven ? -70 : 70);
     await _pause(500);
-    await _revealAndTapText(laps.isEven ? 'Transit' : 'Satellite');
+
+    await _revealAndTapText(_laps.isEven ? 'Month' : 'Day');
+    await _pause(500);
+    await _revealAndTapText(_laps.isEven ? 'Transit' : 'Satellite');
     await _pause(500);
     if (await _reveal(() => _input.find<TextField>()) == null) return _countFailure('inputs: text field');
-    if (!await _input.typeText(_names[laps % _names.length])) _countFailure('inputs: type name');
+    if (!await _input.typeText(_names[_laps % _names.length])) _countFailure('inputs: type name');
     await _pause(800);
   }
 
@@ -150,7 +146,7 @@ class CatalogTour {
 
   Future<void> _navigation() async {
     for (final label in const ['Hotels', 'Saved', 'Search', 'Cars', 'Profile', 'Me', 'Flights', 'Explore', 'Home']) {
-      await _tapOrCount(label);
+      await _tapText(label);
       await _pause(500);
     }
 
@@ -169,7 +165,7 @@ class CatalogTour {
     await _pause(3000);
     // Pause and resume the animations from the app bar.
     for (var i = 0; i < 2; i++) {
-      await _tapWidgetOrCount<IconButton>('pause', where: (b) => b.key == const ValueKey('animated_pause'));
+      await _tapWidget<IconButton>('pause', where: (b) => b.key == const ValueKey('animated_pause'));
       await _pause(1500);
     }
     // Add and remove the layer in the last case.
@@ -197,10 +193,10 @@ class CatalogTour {
   ScrollableState? _scrollable(Axis axis) =>
       _input.findState<ScrollableState>(where: (s) => axisDirectionToAxis(s.axisDirection) == axis);
 
-  Rect _rectOf(ScrollableState scrollable) {
-    final box = scrollable.context.findRenderObject()! as RenderBox;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
+  Rect _rectOf(ScrollableState scrollable) => switch (scrollable.context.findRenderObject()) {
+    final RenderBox box => box.localToGlobal(Offset.zero) & box.size,
+    _ => Rect.zero,
+  };
 
   /// Scrolls [scrollable] by [delta] logical pixels (positive towards the end),
   /// at most what is left in that direction. Returns how far it moved.
@@ -241,7 +237,7 @@ class CatalogTour {
   /// time ([page] of the viewport), pausing on each.
   Future<void> _readToEnd(Axis axis, {double page = 0.6, int pauseMs = 1200}) async {
     final scrollable = _scrollable(axis);
-    if (scrollable == null) return _countFailure('$step: no ${axis.name} scrollable');
+    if (scrollable == null) return _countFailure('$_step: no ${axis.name} scrollable');
     for (var i = 0; i < 20 && scrollable.position.extentAfter > _minScroll; i++) {
       if (await _scrollBy(scrollable, scrollable.position.viewportDimension * page) == 0) break;
       await _pause(pauseMs);
@@ -251,7 +247,7 @@ class CatalogTour {
   /// Scrolls back to the start of the current screen.
   Future<void> _scrollToStart(Axis axis, {int pauseMs = 600}) async {
     final scrollable = _scrollable(axis);
-    if (scrollable == null) return _countFailure('$step: no ${axis.name} scrollable');
+    if (scrollable == null) return _countFailure('$_step: no ${axis.name} scrollable');
     for (var i = 0; i < 20 && scrollable.position.extentBefore > _minScroll; i++) {
       if (await _scrollBy(scrollable, -scrollable.position.viewportDimension * 0.8) == 0) break;
       await _pause(pauseMs);
@@ -279,7 +275,7 @@ class CatalogTour {
 
   Future<void> _revealAndTapText(String text) async {
     final target = await _reveal(() => _input.find<Text>(where: (t) => t.data == text));
-    if (target == null) return _countFailure('$step: tap "$text"');
+    if (target == null) return _countFailure('$_step: tap "$text"');
     await _input.tap(target);
   }
 
@@ -288,40 +284,31 @@ class CatalogTour {
 
   String? get _route => _observer.current;
 
-  /// Taps the menu tile for [id], scrolling the menu down to it.
-  Future<bool> _open(String id) async {
-    final key = ValueKey('catalog_$id');
-    final tile = await _reveal(() => _input.find<ListTile>(where: (t) => t.key == key));
+  /// Taps the menu tile for [page], scrolling the menu down to it.
+  Future<bool> _open(CatalogPage page) async {
+    final tile = await _reveal(() => _input.find<ListTile>(where: (t) => t.key == ValueKey(page)));
     if (tile == null) return false;
     await _input.tap(tile);
     return true;
   }
 
-  Future<bool> _tapText(String text) async {
+  /// Taps the visible [Text] showing [text], or counts a failure.
+  Future<void> _tapText(String text) async {
     final position = _input.find<Text>(where: (t) => t.data == text);
-    if (position == null) return false;
+    if (position == null) return _countFailure('$_step: tap "$text"');
     await _input.tap(position);
-    return true;
   }
 
-  Future<void> _tapOrCount(String text) async {
-    if (!await _tapText(text)) _countFailure('$step: tap "$text"');
-  }
-
-  Future<bool> _tapWidget<T extends Widget>({bool Function(T widget)? where}) async {
+  /// Taps the first visible [T] matching [where], or counts a failure.
+  Future<void> _tapWidget<T extends Widget>(String what, {bool Function(T widget)? where}) async {
     final position = _input.find<T>(where: where);
-    if (position == null) return false;
+    if (position == null) return _countFailure('$_step: tap $what');
     await _input.tap(position);
-    return true;
-  }
-
-  Future<void> _tapWidgetOrCount<T extends Widget>(String what, {bool Function(T widget)? where}) async {
-    if (!await _tapWidget<T>(where: where)) _countFailure('$step: tap $what');
   }
 
   Future<void> _dragWidget<T extends Widget>(String what, {required double dx}) async {
     final center = _input.find<T>();
-    if (center == null) return _countFailure('$step: drag $what');
+    if (center == null) return _countFailure('$_step: drag $what');
     await _input.drag(center, center + Offset(dx, 0), duration: const Duration(milliseconds: 500));
   }
 
@@ -340,7 +327,7 @@ class CatalogTour {
   }
 
   void _countFailure(String what) {
-    failures++;
+    _failures++;
     _log('step failed: $what (route: $_route)');
   }
 

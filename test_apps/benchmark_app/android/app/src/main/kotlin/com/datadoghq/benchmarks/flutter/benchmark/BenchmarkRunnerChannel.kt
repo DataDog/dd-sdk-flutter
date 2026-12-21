@@ -33,6 +33,8 @@ internal class BenchmarkRunnerChannel private constructor(
             )
 
             "startVitals" -> {
+                val intervalSeconds = call.argument<Int>("intervalSeconds")
+                    ?: return result.error("bad_args", "intervalSeconds is required", null)
                 if (vitals == null) {
                     val uploader = MetricsUploader(
                         apiKey = call.argument<String>("apiKey").orEmpty(),
@@ -41,7 +43,7 @@ internal class BenchmarkRunnerChannel private constructor(
                     vitals = BenchmarkVitals(
                         uploader = uploader,
                         tags = call.argument<List<String>>("tags").orEmpty() + deviceTags(),
-                        intervalSeconds = (call.argument<Int>("intervalSeconds") ?: DEFAULT_INTERVAL).toLong()
+                        intervalSeconds = intervalSeconds.toLong()
                     ).also { it.start() }
                 }
                 result.success(null)
@@ -82,7 +84,6 @@ internal class BenchmarkRunnerChannel private constructor(
         private const val LEGACY_SCENARIO = "BENCHMARK_SCENARIO"
         private const val LEGACY_RUN = "BENCHMARK_RUN"
 
-        private const val DEFAULT_INTERVAL = 10
         private const val MILLIS_PER_SECOND = 1000L
 
         /** One sampler per process, even if the activity is recreated. */

@@ -1,5 +1,10 @@
+// Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2026-Present Datadog, Inc.
+
 import 'package:flutter/material.dart';
 
+import 'package:benchmark_app/catalog/catalog.dart';
 import 'package:benchmark_app/catalog/composition_tree/effect_case.dart';
 
 /// Layers composited into their parent with a non-default blend mode.
@@ -13,31 +18,27 @@ class CompositePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const EffectPage(
+    return const CatalogScreen(
       title: 'Composite operations',
-      cases: [
+      children: [
         EffectCase(
           id: 'composite_source_over',
           title: 'srcOver (default)',
-          expected: 'compositeOperation omitted / sourceOver',
           child: _BlendDemo(BlendMode.srcOver),
         ),
         EffectCase(
           id: 'composite_destination_in',
           title: 'dstIn: keep backdrop where circle is',
-          expected: 'compositeOperation: destinationIn',
           child: _BlendDemo(BlendMode.dstIn),
         ),
         EffectCase(
           id: 'composite_destination_out',
           title: 'dstOut: punch a hole',
-          expected: 'compositeOperation: destinationOut',
           child: _BlendDemo(BlendMode.dstOut),
         ),
         EffectCase(
           id: 'composite_multiply',
           title: 'multiply (closest to plusDarker)',
-          expected: 'compositeOperation: plusDarker (approximation)',
           child: _BlendDemo(BlendMode.multiply),
         ),
       ],
