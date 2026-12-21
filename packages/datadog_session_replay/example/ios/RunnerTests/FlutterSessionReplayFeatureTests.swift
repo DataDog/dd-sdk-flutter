@@ -30,6 +30,27 @@ func setsReplayBaggage_WhenSetHasReplay() throws {
 }
 
 @Test
+func setsReplayConfiguration_WhenSetReplayConfiguration() throws {
+    // Given
+    let core = PassthroughCoreMock()
+    let config = DefaultFlutterSessionReplayFeature.Configuration()
+    let feature = try DefaultFlutterSessionReplayFeature(
+        core: core,
+        configuration: config,
+        resourceResolver: ResourceResolverMock()
+    )
+    feature.registerSessionReplayContext()
+
+    // When
+    feature.setReplayConfiguration(sampleRate: 42.5, startRecordingImmediately: false)
+
+    // Then — RUM reads this for `session_replay_sample_rate` on view events
+    let value = core.context.additionalContext(ofType: SessionReplayCoreContext.Configuration.self)
+    #expect(value?.sampleRate == 42.5)
+    #expect(value?.startRecordingManually == true)
+}
+
+@Test
 func setsBaggage_WhenSetRecordCount() throws {
     // Given
     let core = PassthroughCoreMock()
@@ -136,11 +157,13 @@ func publishesNothing_WhenNativeSessionReplayIsRegistered() throws {
     feature.registerSessionReplayContext()
     feature.setHasReplay(true)
     feature.setRecordCount(for: "view-id", count: 1)
+    feature.setReplayConfiguration(sampleRate: 42.5, startRecordingImmediately: false)
 
     // Then - the native Session Replay owns the replay state
     #expect(core.feature(named: Feature.sessionReplay, type: SessionReplayContextFeature.self) == nil)
     #expect(core.context.additionalContext(ofType: SessionReplayCoreContext.HasReplay.self) == nil)
     #expect(core.context.additionalContext(ofType: SessionReplayCoreContext.RecordsCount.self) == nil)
+    #expect(core.context.additionalContext(ofType: SessionReplayCoreContext.Configuration.self) == nil)
 }
 
 // MARK: - WebView Session Replay
