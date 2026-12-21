@@ -248,6 +248,7 @@ void main() {
         datadogConfig: flagsDatadogConfig,
         dateProvider: () => date,
         flagSelection: flagSelection,
+        refetchAfter: const Duration(minutes: 5),
       ),
     );
 
@@ -256,6 +257,7 @@ void main() {
 
     final flagsConfiguration = capturedConfiguration!;
     expect(flagsConfiguration.flagSelection, same(flagSelection));
+    expect(flagsConfiguration.refetchAfter, const Duration(minutes: 5));
     expect(flagsConfiguration.datadogConfig, same(flagsDatadogConfig));
     expect(
       flagsConfiguration.customFlagsEndpoint,
