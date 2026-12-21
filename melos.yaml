@@ -12,6 +12,7 @@ packages:
   - examples/*
   - examples/native-hybrid-app/flutter_module
   - test_apps/*
+  - tools/external_data
   - tools/openfeature_conformance
   - tools/sr_models_generator
   - tools/android_workspace
@@ -208,6 +209,25 @@ scripts:
     run:
       melos exec -c 1 --flutter --dir-exists=test --ignore=datadog_flutter_plugin_web -- "dart $MELOS_ROOT_PATH/tools/ci/bin/run_with_junit.dart --output $MELOS_ROOT_PATH/.build/test-results/\$MELOS_PACKAGE_NAME_unit.xml -- flutter test --machine" &&
       melos exec -c 1 --no-flutter --dir-exists=test -- "dart $MELOS_ROOT_PATH/tools/ci/bin/run_with_junit.dart --output $MELOS_ROOT_PATH/.build/test-results/\$MELOS_PACKAGE_NAME_unit.xml -- dart test --reporter json"
+
+  # Test data stored outside this repository, pinned by external_data/*.lock.json.
+  # Arguments after `--` are passed on, for example
+  # `melos external_data:update -- <dataset> --ref <ref>`. See CONTRIBUTING.md.
+  external_data:fetch:
+    run: dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart fetch
+    description: Download the test data that external_data/*.lock.json pins, from the cache when possible.
+
+  external_data:verify:
+    run: dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart verify
+    description: Check, offline, that the downloaded test data matches external_data/*.lock.json.
+
+  external_data:update:
+    run: dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart update
+    description: Move consumer datasets to the latest upstream files.
+
+  external_data:publish:
+    run: dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart publish
+    description: Upload a producer dataset's rendered files with --from, and pin them.
 
   golden_test:flutter:
     exec:
