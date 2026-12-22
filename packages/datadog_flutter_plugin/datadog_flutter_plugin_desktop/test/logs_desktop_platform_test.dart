@@ -40,6 +40,7 @@ void main() {
   late MockSdkFfi sdk;
   late DdLogsDesktopPlatform platform;
   final logging = ffi.Pointer<dd_logging>.fromAddress(1);
+  final loggerConfig = ffi.Pointer<dd_logger_config_t>.fromAddress(2);
   var nextLoggerAddress = 100;
 
   setUpAll(() {
@@ -54,6 +55,7 @@ void main() {
   setUp(() {
     sdk = MockSdkFfi();
     platform = DdLogsDesktopPlatform(sdk, logging);
+    when(() => sdk.dd_logger_config_create()).thenReturn(loggerConfig);
     when(() => sdk.dd_logger_create(any(), any())).thenAnswer(
       (_) => ffi.Pointer<dd_logger_t>.fromAddress(nextLoggerAddress++),
     );
@@ -88,8 +90,16 @@ void main() {
     test('creates the native logger on the logging feature', () async {
       await platform.createLogger('handle', DatadogLoggerConfiguration());
 
-      verify(() => sdk.dd_logger_config_init(any())).called(1);
-      verify(() => sdk.dd_logger_create(logging, any())).called(1);
+      verify(() => sdk.dd_logger_create(logging, loggerConfig)).called(1);
+    });
+
+    test('destroys the config after creating the native logger', () async {
+      await platform.createLogger('handle', DatadogLoggerConfiguration());
+
+      verifyInOrder([
+        () => sdk.dd_logger_create(logging, loggerConfig),
+        () => sdk.dd_logger_config_destroy(loggerConfig),
+      ]);
     });
 
     test('passes service and name to the native logger', () async {

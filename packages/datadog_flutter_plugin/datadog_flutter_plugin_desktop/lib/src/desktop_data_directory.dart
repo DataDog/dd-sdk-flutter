@@ -9,10 +9,6 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
-/// Maximum length, in bytes, of the application storage path accepted by the
-/// C++ SDK (`DATADOG_MAX_APPLICATION_STORAGE_PATH_LEN`).
-const int maxStoragePathLength = 511;
-
 /// Maximum length of a single directory name. NTFS measures this in UTF-16
 /// code units; Linux filesystems (e.g. ext4) measure it in UTF-8 bytes.
 const int maxPathComponentLength = 255;
@@ -77,9 +73,6 @@ String? validateStoragePath(String path, {required bool windows}) {
   if (!context.isAbsolute(path) ||
       (windows && const ['\\', '/'].contains(context.rootPrefix(path)))) {
     return 'the path is not absolute';
-  }
-  if (utf8.encode(path).length > maxStoragePathLength) {
-    return 'the path is longer than $maxStoragePathLength bytes';
   }
 
   final parts = context.split(context.normalize(path));

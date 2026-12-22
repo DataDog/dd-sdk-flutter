@@ -49,6 +49,68 @@ void main() {
     });
   });
 
+  group('AnthropicMessageResponse.text', () {
+    AnthropicMessageResponse response(String content, {String? stopReason}) =>
+        AnthropicMessageResponse.fromJson({
+          'model': 'claude-sonnet-5',
+          'content': jsonDecode(content),
+          'usage': {'input_tokens': 100, 'output_tokens': 4096},
+          'stop_reason': ?stopReason,
+        });
+
+    test('returns the text block that follows a thinking block', () {
+      final parsed = response(
+        '[{"type": "thinking", "thinking": "..."}, '
+        '{"type": "text", "text": "{}"}]',
+        stopReason: 'end_turn',
+      );
+
+      expect(parsed.stopReason, 'end_turn');
+      expect(parsed.text, '{}');
+    });
+
+    test('throws when the response was cut off, even with text present', () {
+      final parsed = response(
+        '[{"type": "text", "text": "{\\"greeting\\": \\"hel"}]',
+        stopReason: 'max_tokens',
+      );
+
+      expect(
+        () => parsed.text,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('incomplete'), contains('stop_reason: max_tokens')),
+          ),
+        ),
+      );
+    });
+
+    test('reports block types, stop reason and output tokens when a '
+        'truncated response has no text block', () {
+      final parsed = response(
+        '[{"type": "thinking", "thinking": "..."}]',
+        stopReason: 'end_turn',
+      );
+
+      expect(
+        () => parsed.text,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('got: thinking'),
+              contains('stop_reason: end_turn'),
+              contains('output_tokens: 4096'),
+            ),
+          ),
+        ),
+      );
+    });
+  });
+
   group('AnthropicMessageRequest.toJson', () {
     test(
       'round-trips through jsonEncode, including nested request objects',
@@ -71,6 +133,7 @@ void main() {
         expect(decoded, {
           'model': 'claude-sonnet-4-6',
           'max_tokens': 4096,
+          'thinking': {'type': 'disabled'},
           'output_config': {
             'format': {
               'type': 'json_schema',

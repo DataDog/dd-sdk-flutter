@@ -16,6 +16,9 @@ import 'ffi_test_helpers.dart';
 class MockSdkFfi extends Mock implements DdSdkFfi {}
 
 void main() {
+  final coreConfig = ffi.Pointer<dd_core_config_t>.fromAddress(0x10);
+  final rumConfig = ffi.Pointer<dd_rum_config_t>.fromAddress(0x20);
+
   late MockSdkFfi sdk;
 
   setUpAll(() {
@@ -27,6 +30,10 @@ void main() {
 
   setUp(() {
     sdk = MockSdkFfi();
+    when(
+      () => sdk.dd_core_config_create(any(), any(), any()),
+    ).thenReturn(coreConfig);
+    when(() => sdk.dd_rum_config_create(any())).thenReturn(rumConfig);
     when(
       () => sdk.dd_core_create(any(), any()),
     ).thenReturn(ffi.Pointer<dd_core_t>.fromAddress(1));
@@ -70,19 +77,37 @@ void main() {
   group('core configuration', () {
     test('passes client token, service and env to the C SDK', () async {
       final received = <String?>[];
-      when(
-        () => sdk.dd_core_config_init(any(), any(), any(), any()),
-      ).thenAnswer((invocation) {
+      when(() => sdk.dd_core_config_create(any(), any(), any())).thenAnswer((
+        invocation,
+      ) {
         received.addAll([
+          nativeString(invocation.positionalArguments[0]),
           nativeString(invocation.positionalArguments[1]),
           nativeString(invocation.positionalArguments[2]),
-          nativeString(invocation.positionalArguments[3]),
         ]);
+        return coreConfig;
       });
 
       await initialize(config());
 
       expect(received, ['token', 'service', 'env']);
+    });
+
+    test('destroys the config after creating the core', () async {
+      await initialize(config());
+
+      verifyInOrder([
+        () => sdk.dd_core_create(coreConfig, any()),
+        () => sdk.dd_core_config_destroy(coreConfig),
+      ]);
+    });
+
+    test('destroys the config when creating the core throws', () async {
+      when(() => sdk.dd_core_create(any(), any())).thenThrow(StateError(''));
+
+      await expectLater(initialize(config()), throwsStateError);
+
+      verify(() => sdk.dd_core_config_destroy(coreConfig)).called(1);
     });
 
     const sites = {
@@ -245,8 +270,9 @@ void main() {
   group('RUM configuration', () {
     test('passes the application id to the C SDK', () async {
       String? applicationId;
-      when(() => sdk.dd_rum_config_init(any(), any())).thenAnswer((invocation) {
-        applicationId = nativeString(invocation.positionalArguments[1]);
+      when(() => sdk.dd_rum_config_create(any())).thenAnswer((invocation) {
+        applicationId = nativeString(invocation.positionalArguments[0]);
+        return rumConfig;
       });
 
       await initialize(
@@ -256,6 +282,34 @@ void main() {
       );
 
       expect(applicationId, 'app-id');
+    });
+
+    test('destroys the config after initializing RUM', () async {
+      await initialize(
+        config(
+          rumConfiguration: DatadogRumConfiguration(applicationId: 'app-id'),
+        ),
+      );
+
+      verifyInOrder([
+        () => sdk.dd_rum_init(any(), rumConfig),
+        () => sdk.dd_rum_config_destroy(rumConfig),
+      ]);
+    });
+
+    test('destroys the config when initializing RUM throws', () async {
+      when(() => sdk.dd_rum_init(any(), any())).thenThrow(StateError(''));
+
+      await expectLater(
+        initialize(
+          config(
+            rumConfiguration: DatadogRumConfiguration(applicationId: 'app-id'),
+          ),
+        ),
+        throwsStateError,
+      );
+
+      verify(() => sdk.dd_rum_config_destroy(rumConfig)).called(1);
     });
 
     test('does not initialize RUM without a RUM configuration', () async {

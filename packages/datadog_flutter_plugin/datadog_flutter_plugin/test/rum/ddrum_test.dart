@@ -261,6 +261,19 @@ void main() {
     }
   });
 
+  group('rumMethodFromMethodString', () {
+    for (final method in RumHttpMethod.values) {
+      final value = method.name.toUpperCase();
+      test('maps $value to $method', () {
+        expect(rumMethodFromMethodString(value), method);
+      });
+    }
+
+    test('maps an unknown method to get', () {
+      expect(rumMethodFromMethodString('PROPFIND'), RumHttpMethod.get);
+    });
+  });
+
   group('null session trace sampling', () {
     test('Low sampling rate returns samples less often', () async {
       final rumConfiguration = DatadogRumConfiguration(

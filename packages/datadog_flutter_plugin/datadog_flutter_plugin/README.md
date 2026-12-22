@@ -84,7 +84,7 @@ The following are not supported on Windows and Linux:
 * `DatadogSdk.attachToExisting` and `DatadogAttachConfiguration`
 * Changing `DatadogSdk.sdkVerbosity` after initialization
 * `DatadogRum.getCurrentSessionId`, which always returns `null`
-* `DatadogRum.addTiming`, `DatadogRum.addViewLoadingTime`, and `DatadogRum.addFeatureFlagEvaluation`, which have no effect
+* `DatadogRum.addTiming` and `DatadogRum.addViewLoadingTime`, which have no effect
 * Frame build and raster performance metrics
 
 ## Setup

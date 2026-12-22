@@ -37,6 +37,9 @@ const _desktopPkgRelPath =
     'packages/datadog_flutter_plugin/datadog_flutter_plugin_desktop';
 const _bindingsRelPath = 'lib/src/ffi_bindings.dart';
 
+/// A header that every dd-sdk-cpp include-c directory contains.
+const _markerHeader = 'datadog/core.h';
+
 String? _option(List<String> args, String name) {
   final i = args.indexOf(name);
   return (i >= 0 && i + 1 < args.length) ? args[i + 1] : null;
@@ -80,7 +83,7 @@ Directory _resolveHeaders(String root, List<String> args) {
   }
   final candidates = _candidateHeaderDirs(root);
   for (final candidate in candidates) {
-    if (File(path.join(candidate.path, 'datadog.h')).existsSync()) {
+    if (File(path.join(candidate.path, _markerHeader)).existsSync()) {
       return candidate;
     }
   }
@@ -120,8 +123,8 @@ void main(List<String> args) {
   final bindings = File(path.join(pkg.path, _bindingsRelPath));
 
   final headers = _resolveHeaders(root, args);
-  if (!File(path.join(headers.path, 'datadog.h')).existsSync()) {
-    print('No datadog.h under ${headers.path}');
+  if (!File(path.join(headers.path, _markerHeader)).existsSync()) {
+    print('No $_markerHeader under ${headers.path}');
     exit(2);
   }
 

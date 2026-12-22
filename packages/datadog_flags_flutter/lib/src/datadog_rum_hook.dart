@@ -9,6 +9,9 @@ import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 
 /// Adds successful OpenFeature evaluations to the active Datadog RUM view.
 ///
+/// Skips evaluations for which [DatadogProvider.isTrackedEvaluation] is
+/// false, which are those of a provider created with `trackEvaluations: false`.
+///
 /// Register with [OpenFeatureAPI.addHooks] and register again after shutdown.
 /// Client hooks apply only to that client object; [OpenFeatureAPI.getClient]
 /// returns a new client on each call.
@@ -25,11 +28,7 @@ final class DatadogRumHook extends HookAdapter {
     HookHints hints,
   ) {
     if (details.errorCode != null || details.reason == 'ERROR') return;
-    if (details.flagMetadata[DatadogProvider
-            .evaluationTelemetryOptOutMetadata] ==
-        true) {
-      return;
-    }
+    if (!DatadogProvider.isTrackedEvaluation(details)) return;
     if (details.variant case final variant?) {
       _sdk.rum?.addFeatureFlagEvaluation(details.flagKey, variant);
     }

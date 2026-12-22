@@ -129,10 +129,7 @@ void main() {
       );
       final details = evaluate(api.getClient());
       expect(details.errorCode, errorCode);
-      expect(
-        details.flagMetadata[DatadogProvider.evaluationTelemetryOptOutMetadata],
-        isTrue,
-      );
+      expect(DatadogProvider.isTrackedEvaluation(details), isFalse);
     });
   }
 }

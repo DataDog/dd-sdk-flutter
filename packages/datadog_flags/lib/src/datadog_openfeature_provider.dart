@@ -51,11 +51,6 @@ final class DatadogProvider
         openfeature.ProviderEventSource,
         openfeature.DomainScopedProvider,
         openfeature.ProviderHooks {
-  /// Internal metadata key that Datadog telemetry hooks read to suppress
-  /// automatic reporting for an opted-out subject.
-  static const evaluationTelemetryOptOutMetadata =
-      '__dd_evaluation_telemetry_opted_out';
-
   /// OpenFeature flag metadata key containing the Datadog allocation key.
   static const allocationKeyMetadata = datadogAllocationKeyMetadata;
 
@@ -102,12 +97,45 @@ final class DatadogProvider
   Future<void>? _contextOperation;
   String? _resolvedClientName;
 
+  /// Whether evaluations through this provider are exposures.
+  ///
+  /// When false, evaluations through this provider send no exposure to
+  /// Datadog, do not enter the exposure deduplication cache, and reach
+  /// [ExposureHook] with [ExposureEvaluation.isExposure] false. A later
+  /// evaluation of the same flag and subject through a provider that tracks
+  /// exposures still records its exposure. Flag values are unchanged.
+  ///
+  /// This option can only narrow [DatadogFlagsConfiguration.trackExposures]:
+  /// when that is false, exposures are not sent to Datadog either way.
+  final bool trackExposures;
+
+  /// Whether evaluations through this provider are reported as evaluation
+  /// telemetry.
+  ///
+  /// When false, evaluations through this provider are not aggregated or sent
+  /// to the flag evaluation intake, and [isTrackedEvaluation] returns false
+  /// for them, so `DatadogRumHook` from `datadog_flags_flutter` does not add
+  /// them to the active RUM view. Flag values are unchanged.
+  ///
+  /// This option can only narrow
+  /// [DatadogFlagsConfiguration.trackEvaluations]: when that is false,
+  /// evaluations are not sent to the intake either way.
+  final bool trackEvaluations;
+
   /// Creates a provider from a Datadog runtime configuration.
   ///
   /// The domain name identifies stored snapshots. The default domain uses
   /// [DatadogFlags.defaultClientName].
-  DatadogProvider.fromConfiguration(DatadogFlagsConfiguration configuration)
-    : _configuration = configuration;
+  ///
+  /// Set [trackExposures] and [trackEvaluations] to `false` to evaluate flags
+  /// in this provider's domain without recording them, for example to choose
+  /// content before it is shown, and record the exposure later through a
+  /// provider in another domain that keeps both on.
+  DatadogProvider.fromConfiguration(
+    DatadogFlagsConfiguration configuration, {
+    this.trackExposures = true,
+    this.trackEvaluations = true,
+  }) : _configuration = configuration;
 
   @override
   Stream<openfeature.ProviderEvent> get events => _events.stream;
@@ -120,8 +148,19 @@ final class DatadogProvider
   /// wrappers that skip these hooks, leave the exposure unrecorded.
   @override
   late final List<openfeature.Hook> hooks = List.unmodifiable([
-    _ExposureAdmissionHook(_exposureFrames),
+    _ExposureAdmissionHook(_exposureFrames, trackEvaluations: trackEvaluations),
   ]);
+
+  /// Whether hooks that report evaluations, such as `DatadogRumHook`, should
+  /// report [details].
+  ///
+  /// Returns false for evaluations of a provider created with
+  /// `trackEvaluations: false`, and for evaluations whose context opted out of
+  /// evaluation telemetry. Returns true for all other evaluations. Call it
+  /// from a `finallyAfter` hook with the details that the hook receives.
+  static bool isTrackedEvaluation(
+    openfeature.FlagEvaluationDetails<Object> details,
+  ) => _untrackedEvaluations[details] == null;
 
   @override
   openfeature.ProviderMetadata get metadata =>
@@ -297,7 +336,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -320,7 +359,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -343,7 +382,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -366,7 +405,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -389,7 +428,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
 
     final details = _admit(
@@ -408,11 +447,7 @@ final class DatadogProvider
         errorCode: errorCode,
         errorMessage: details.error!.message,
         reason: 'ERROR',
-        flagMetadata: {
-          ...details.flagMetadata,
-          if (details.evaluationTelemetryOptedOut)
-            evaluationTelemetryOptOutMetadata: true,
-        },
+        flagMetadata: details.flagMetadata,
       );
     }
 
@@ -420,11 +455,7 @@ final class DatadogProvider
       value: _immutableJsonValue(details.value) as Map<String, Object?>,
       reason: details.reason,
       variant: details.variant,
-      flagMetadata: {
-        ...details.flagMetadata,
-        if (details.evaluationTelemetryOptedOut)
-          evaluationTelemetryOptOutMetadata: true,
-      },
+      flagMetadata: details.flagMetadata,
     );
   }
 
@@ -489,6 +520,7 @@ final class DatadogProvider
       );
       final client = resources.createClient(
         _resolvedClientName ?? DatadogFlags.defaultClientName,
+        trackEvaluations: trackEvaluations,
       );
       final lifecycle = client as DatadogFlagsClientLifecycle;
       final candidate = _ProviderRuntime(client);
@@ -827,14 +859,19 @@ final class DatadogProvider
     String flagKey,
     ({FlagDetails<T> details, PendingExposure? exposure}) resolution,
   ) {
-    final exposure = resolution.exposure;
     final details = resolution.details;
+    // Without a frame from the provider hook, nothing records the exposure or
+    // the opt-out.
+    final frame = switch (_exposureFrames.lastOrNull) {
+      final frame? when frame.flagKey == flagKey => frame,
+      _ => null,
+    };
+    frame?.telemetryOptedOut = details.evaluationTelemetryOptedOut;
+    // Without an exposure, the provider hook records nothing: no intake
+    // event, no cache entry, and no exposure verdict for ExposureHook.
+    final exposure = trackExposures ? resolution.exposure : null;
     if (exposure == null) return details;
-    // Without a frame from the provider hook, nothing records the exposure.
-    if (_exposureFrames.lastOrNull case final frame?
-        when frame.flagKey == flagKey) {
-      frame.exposure = exposure;
-    }
+    frame?.exposure = exposure;
     return FlagDetails(
       key: details.key,
       value: details.value,
@@ -861,15 +898,18 @@ final class DatadogProvider
       errorMessage: details.error?.message,
       reason: errorCode == null ? details.reason : 'ERROR',
       variant: details.variant,
-      flagMetadata: {
-        ...details.flagMetadata,
-        if (details.evaluationTelemetryOptedOut)
-          evaluationTelemetryOptOutMetadata: true,
-      },
+      flagMetadata: details.flagMetadata,
     );
   }
 
-  openfeature.ResolutionDetails<T> _notReady<T extends Object>(T defaultValue) {
+  openfeature.ResolutionDetails<T> _notReady<T extends Object>(
+    String flagKey,
+    T defaultValue,
+  ) {
+    if (_exposureFrames.lastOrNull case final frame?
+        when frame.flagKey == flagKey) {
+      frame.telemetryOptedOut = _notReadyTelemetryOptedOut;
+    }
     return openfeature.ResolutionDetails(
       value: defaultValue,
       errorCode: _fatalMessage == null
@@ -878,9 +918,6 @@ final class DatadogProvider
       errorMessage:
           _fatalMessage ?? 'The Datadog provider has not loaded assignments.',
       reason: 'ERROR',
-      flagMetadata: {
-        if (_notReadyTelemetryOptedOut) evaluationTelemetryOptOutMetadata: true,
-      },
     );
   }
 
@@ -921,13 +958,17 @@ final class _ProviderResources {
     : exposureLogger = ExposureLogger(flagsRuntime),
       evaluationAggregator = EvaluationAggregator(flagsRuntime);
 
-  DefaultDatadogFlagsClient createClient(String name) {
+  DefaultDatadogFlagsClient createClient(
+    String name, {
+    required bool trackEvaluations,
+  }) {
     return DefaultDatadogFlagsClient(
       name: name,
       repository: FlagsRepository.forRuntime(flagsRuntime, clientName: name),
       exposureLogger: exposureLogger,
       evaluationAggregator: evaluationAggregator,
       ownsTelemetry: false,
+      trackEvaluations: trackEvaluations,
     );
   }
 
@@ -965,16 +1006,25 @@ final class _ProviderRuntime {
 final class _ExposureFrame {
   final String flagKey;
   PendingExposure? exposure;
+  bool telemetryOptedOut = false;
 
   _ExposureFrame(this.flagKey);
 }
+
+// OpenFeature passes the same details instance to every finally hook of one
+// evaluation, and the provider hook runs first.
+final Expando<bool> _untrackedEvaluations = Expando(
+  'datadog untracked evaluations',
+);
 
 final class _ExposureAdmissionHook extends openfeature.HookAdapter {
   static const _frameKey = 'datadog.exposureFrame';
 
   final List<_ExposureFrame> _frames;
+  final bool _trackEvaluations;
 
-  _ExposureAdmissionHook(this._frames);
+  _ExposureAdmissionHook(this._frames, {required bool trackEvaluations})
+    : _trackEvaluations = trackEvaluations;
 
   @override
   void before(openfeature.HookContext context, openfeature.HookHints hints) {
@@ -991,6 +1041,8 @@ final class _ExposureAdmissionHook extends openfeature.HookAdapter {
   ) {
     markDatadogEvaluation(details);
     final frame = context.hookData.remove(_frameKey);
+    final optedOut = frame is _ExposureFrame && frame.telemetryOptedOut;
+    if (!_trackEvaluations || optedOut) _untrackedEvaluations[details] = true;
     if (frame is! _ExposureFrame) return;
     _frames.remove(frame);
     final exposure = frame.exposure;

@@ -99,6 +99,60 @@ void main() {
     });
   }
 
+  for (final trackEvaluations in [true, false]) {
+    test('${trackEvaluations ? 'tags' : 'does not tag'} a DatadogProvider '
+        'evaluation with trackEvaluations: $trackEvaluations', () async {
+      final configuration = DatadogFlagsConfiguration(
+        datadogConfig: const DatadogFlagsConfig(
+          clientToken: 'client-token',
+          env: 'test',
+          site: DatadogFlagsSite.us1,
+        ),
+        httpClient: MockClient(
+          (request) async => request.url.path == '/precompute-assignments'
+              ? http.Response(
+                  jsonEncode({
+                    'data': {
+                      'attributes': {
+                        'flags': {
+                          'enabled': {
+                            'allocationKey': 'allocation-a',
+                            'variationKey': 'on',
+                            'variationType': 'boolean',
+                            'variationValue': true,
+                            'reason': 'TARGETING_MATCH',
+                            'doLog': true,
+                          },
+                        },
+                      },
+                    },
+                  }),
+                  200,
+                )
+              : http.Response('{}', 202),
+        ),
+      );
+      await api.setEvaluationContextAndWait(
+        EvaluationContext(targetingKey: 'user-1'),
+      );
+      await api.setProviderForDomainAndWait(
+        'datadog',
+        DatadogProvider.fromConfiguration(
+          configuration,
+          trackEvaluations: trackEvaluations,
+        ),
+      );
+      final client = api.getClient('datadog')..addHooks([hook]);
+
+      expect(client.getBooleanValue('enabled', false), isTrue);
+      if (trackEvaluations) {
+        verify(() => rum.addFeatureFlagEvaluation('enabled', 'on')).called(1);
+      } else {
+        verifyZeroInteractions(rum);
+      }
+    });
+  }
+
   test('does not tag an evaluation that a later after hook fails', () {
     api.addHooks([_ThrowingAfterHook()]);
     final client = api.getClient()..addHooks([hook]);
@@ -187,11 +241,6 @@ void main() {
         final details = evaluate();
         expect(details.errorCode, isNull);
         expect(details.value, value);
-        expect(
-          details.flagMetadata[DatadogProvider
-              .evaluationTelemetryOptOutMetadata],
-          optedOut ? true : null,
-        );
         if (optedOut) {
           verifyNever(() => rum.addFeatureFlagEvaluation(any(), any()));
         } else {
@@ -210,20 +259,11 @@ void main() {
         // loads. Either subject's opt-out suppresses telemetry in the meantime.
         final pendingDetails = evaluate();
         expect(pendingDetails.errorCode, ErrorCode.providerNotReady);
-        expect(
-          pendingDetails.flagMetadata[DatadogProvider
-              .evaluationTelemetryOptOutMetadata],
-          isTrue,
-        );
         verifyNever(() => rum.addFeatureFlagEvaluation(any(), any()));
         responseReady.complete();
         await reconciliation;
         final nextDetails = evaluate();
-        expect(
-          nextDetails.flagMetadata[DatadogProvider
-              .evaluationTelemetryOptOutMetadata],
-          optedOut ? null : true,
-        );
+        expect(nextDetails.errorCode, isNull);
         if (optedOut) {
           verify(
             () => rum.addFeatureFlagEvaluation('flag', 'variant'),

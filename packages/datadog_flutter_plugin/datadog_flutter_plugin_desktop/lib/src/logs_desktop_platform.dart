@@ -77,34 +77,36 @@ class DdLogsDesktopPlatform extends DdLogsPlatform {
     final logging = _logging;
     if (logging == null) return;
     using((arena) {
-      final cfg = arena<dd_logger_config>();
-      _sdk.dd_logger_config_init(cfg);
+      final cfg = _sdk.dd_logger_config_create();
+      try {
+        if (config.service case final service?) {
+          _sdk.dd_logger_config_set_service(
+            cfg,
+            service.toNativeChar(allocator: arena),
+          );
+        }
+        if (config.name case final name?) {
+          _sdk.dd_logger_config_set_name(
+            cfg,
+            name.toNativeChar(allocator: arena),
+          );
+        }
 
-      if (config.service != null) {
-        _sdk.dd_logger_config_set_service(
+        // DatadogLogger samples in Dart, so the native logger accepts everything.
+        _sdk.dd_logger_config_set_remote_sample_rate(cfg, 100.0);
+        _sdk.dd_logger_config_set_remote_log_threshold(
           cfg,
-          config.service!.toNativeChar(allocator: arena),
+          _logLevelToC(config.remoteLogThreshold),
         );
-      }
-      if (config.name != null) {
-        _sdk.dd_logger_config_set_name(
+        _sdk.dd_logger_config_set_enrich_with_rum_context(
           cfg,
-          config.name!.toNativeChar(allocator: arena),
+          config.bundleWithRumEnabled,
         );
+
+        _loggers[loggerHandle] = _sdk.dd_logger_create(logging, cfg);
+      } finally {
+        _sdk.dd_logger_config_destroy(cfg);
       }
-
-      // DatadogLogger samples in Dart, so the native logger accepts everything.
-      _sdk.dd_logger_config_set_remote_sample_rate(cfg, 100.0);
-      _sdk.dd_logger_config_set_remote_log_threshold(
-        cfg,
-        _logLevelToC(config.remoteLogThreshold),
-      );
-      _sdk.dd_logger_config_set_enrich_with_rum_context(
-        cfg,
-        config.bundleWithRumEnabled,
-      );
-
-      _loggers[loggerHandle] = _sdk.dd_logger_create(logging, cfg);
     });
   }
 
