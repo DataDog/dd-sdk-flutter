@@ -108,7 +108,7 @@ scripts:
 
   generate:sr_models:
     run: >-
-      dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart fetch session_replay_schemas session_replay_samples &&
+      dart "$MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart" fetch session_replay_schemas session_replay_samples &&
       cd tools/sr_models_generator && dart run sr_models_generator &&
       cd ../../packages/datadog_session_replay &&
       dart run build_runner build --delete-conflicting-outputs
@@ -117,7 +117,7 @@ scripts:
 
   generate:sr_models:check:
     run: >-
-      dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart fetch session_replay_schemas session_replay_samples &&
+      dart "$MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart" fetch session_replay_schemas session_replay_samples &&
       cd tools/sr_models_generator && dart run sr_models_generator --check &&
       cd ../../packages/datadog_session_replay &&
       dart run build_runner build --delete-conflicting-outputs &&
@@ -131,7 +131,7 @@ scripts:
 
   generate:sr_models:update:
     run: >-
-      dart $MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart update session_replay_schemas session_replay_samples &&
+      dart "$MELOS_ROOT_PATH/tools/external_data/bin/external_data.dart" update session_replay_schemas session_replay_samples &&
       melos run generate:sr_models
     description: |
       Pin the latest rum-events-format schemas and samples, and generate the Session Replay models from them.
