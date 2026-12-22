@@ -5,7 +5,6 @@
   "prefix": "flutter",
   "dest": "packages/datadog_session_replay/example/golden_test/goldens",
   "files": {
-    "checkboxes.png": "49e9a95833f6498d492610901c80235cb79566bb26acd946a84e093b291138e1",
     "cupertino_text_field_with_content.png": "c76f078c43d86f387f4d292f7c16e2916f1efb193f2f584cf0242233e2afdd83",
     "cupertino_text_fields_mask_all.png": "a5c1c7a712dfda320b391bf03c7d161d68409f5a4a0d2d3aaaeeea47e04c24b1",
     "cupertino_text_fields_mask_user_input.png": "a5c1c7a712dfda320b391bf03c7d161d68409f5a4a0d2d3aaaeeea47e04c24b1",
