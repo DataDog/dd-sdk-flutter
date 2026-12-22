@@ -14,6 +14,26 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  DatadogFlagsConfiguration configuration(
+    _Intake intake, {
+    bool enabled = false,
+    bool trackExposures = true,
+    DatadogFlagsStore? store,
+  }) => DatadogFlagsConfiguration(
+    datadogConfig: const DatadogFlagsConfig(
+      clientToken: 'local-test-token',
+      env: 'local-test',
+      site: DatadogFlagsSite.us1,
+    ),
+    customFlagsEndpoint: Uri.parse('https://flags.test/assignments'),
+    customExposureEndpoint: Uri.parse('https://flags.test/exposures'),
+    customEvaluationEndpoint: Uri.parse('https://flags.test/evaluations'),
+    enableEvaluationTelemetryOptOutParameter: enabled,
+    trackExposures: trackExposures,
+    store: store,
+    httpClient: intake.client,
+  );
+
   FlagsEvaluationContext context(Object? control, {String subject = 'user'}) =>
       FlagsEvaluationContext(
         targetingKey: subject,
@@ -25,11 +45,11 @@ void main() {
 
   for (final status in [200, 400]) {
     test('subject opt-out remains active during B refresh ($status)', () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(context(true, subject: 'A'));
       final release = Completer<void>();
@@ -65,12 +85,51 @@ void main() {
     });
   }
 
+  for (final installed in [false, true]) {
+    test('anonymous opt-out ${installed ? 'stays' : 'does not stay'} active '
+        'during B refresh when its assignments are '
+        '${installed ? '' : 'not '}installed', () async {
+      final intake = _Intake();
+      addTearDown(intake.close);
+      final sdk = DatadogFlags();
+      addTearDown(sdk.disable);
+      await sdk.enable(configuration: configuration(intake, enabled: true));
+      final client = sdk.sharedClient();
+      final release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final anonymous = context(true, subject: '');
+      if (installed) {
+        await client.initialize(anonymous);
+      } else {
+        intake.assignmentWait = release.future;
+        unawaited(client.initialize(anonymous));
+        await intake.assignmentStarted.future;
+      }
+      intake.assignmentWait = release.future;
+      intake.assignmentStarted = Completer<void>();
+      final pending = client.initialize(context(false, subject: 'B'));
+      await intake.assignmentStarted.future;
+      final details = client.getBooleanDetails(
+        key: 'enabled',
+        defaultValue: false,
+      );
+      expect(details.error, FlagEvaluationError.providerNotReady);
+      expect(details.evaluationTelemetryOptedOut, installed);
+      release.complete();
+      await pending;
+      await sdk.disable();
+      expect(intake.evaluationCount, installed ? 0 : 1);
+    });
+  }
+
   test('subject opt-in survives switching to B before its refresh', () async {
-    final intake = await _Intake.start();
+    final intake = _Intake();
     addTearDown(intake.close);
     final sdk = DatadogFlags();
     addTearDown(sdk.disable);
-    await sdk.enable(configuration: intake.configuration(enabled: true));
+    await sdk.enable(configuration: configuration(intake, enabled: true));
     final client = sdk.sharedClient();
     await client.initialize(context(true, subject: 'A'));
     final release = Completer<void>();
@@ -96,11 +155,11 @@ void main() {
   test(
     'disabled opt-out emits evaluations and exposures through the HTTP client',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration());
+      await sdk.enable(configuration: configuration(intake));
       final client = sdk.sharedClient();
       await client.initialize(
         const FlagsEvaluationContext(
@@ -132,11 +191,13 @@ void main() {
     test(
       'attribute targets assignments and exposures with activation $enabled',
       () async {
-        final intake = await _Intake.start();
+        final intake = _Intake();
         addTearDown(intake.close);
         final sdk = DatadogFlags();
         addTearDown(sdk.disable);
-        await sdk.enable(configuration: intake.configuration(enabled: enabled));
+        await sdk.enable(
+          configuration: configuration(intake, enabled: enabled),
+        );
         final client = sdk.sharedClient();
         for (final control in [false, true, false]) {
           await client.initialize(context(control));
@@ -171,11 +232,11 @@ void main() {
     test(
       'only boolean true suppresses evaluation telemetry: ${jsonEncode(control)}',
       () async {
-        final intake = await _Intake.start();
+        final intake = _Intake();
         addTearDown(intake.close);
         final sdk = DatadogFlags();
         addTearDown(sdk.disable);
-        await sdk.enable(configuration: intake.configuration(enabled: true));
+        await sdk.enable(configuration: configuration(intake, enabled: true));
         final client = sdk.sharedClient();
         await client.initialize(context(control));
         expect(
@@ -225,11 +286,11 @@ void main() {
   test(
     'control transitions preserve values, queued counts and exposure deduplication',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(context(false));
       final before = client.getBooleanDetails(
@@ -261,11 +322,11 @@ void main() {
   test(
     'missing control and genuine targeting changes keep evaluation behavior',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(
         const FlagsEvaluationContext(targetingKey: 'user'),
@@ -292,7 +353,7 @@ void main() {
   test(
     'pending response cannot restore the previous telemetry policy',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final release = Completer<void>();
       addTearDown(() {
@@ -301,7 +362,7 @@ void main() {
       intake.assignmentWait = release.future;
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       final pending = client.initialize(context(false));
       await intake.assignmentStarted.future;
@@ -327,12 +388,12 @@ void main() {
   test(
     'failed loading keeps current policy and supports resuming telemetry',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       intake.assignmentStatus = 400;
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(context(true));
       client.getBooleanDetails(key: 'enabled', defaultValue: false);
@@ -351,11 +412,11 @@ void main() {
   test(
     'matching cached contexts retain the attribute and named clients remain independent',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final store = InMemoryDatadogFlagsStore();
       final first = DatadogFlags();
-      await first.enable(configuration: intake.configuration(store: store));
+      await first.enable(configuration: configuration(intake, store: store));
       await first.sharedClient().initialize(context(true));
       await first.disable();
       final release = Completer<void>();
@@ -364,7 +425,7 @@ void main() {
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
       await sdk.enable(
-        configuration: intake.configuration(enabled: true, store: store),
+        configuration: configuration(intake, enabled: true, store: store),
       );
       final client = sdk.sharedClient();
       final pending = client.initialize(context(true));
@@ -403,12 +464,12 @@ void main() {
   );
 
   test('different attribute values do not match stored assignments', () async {
-    final intake = await _Intake.start();
+    final intake = _Intake();
     addTearDown(intake.close);
     final store = InMemoryDatadogFlagsStore();
     final first = DatadogFlags();
     await first.enable(
-      configuration: intake.configuration(enabled: true, store: store),
+      configuration: configuration(intake, enabled: true, store: store),
     );
     await first.sharedClient().initialize(context(false));
     await first.disable();
@@ -421,7 +482,7 @@ void main() {
     final sdk = DatadogFlags();
     addTearDown(sdk.disable);
     await sdk.enable(
-      configuration: intake.configuration(enabled: true, store: store),
+      configuration: configuration(intake, enabled: true, store: store),
     );
     final client = sdk.sharedClient();
     final pending = client.initialize(context(true));
@@ -449,11 +510,11 @@ void main() {
       test(
         'current control $control applies during refresh and response $status',
         () async {
-          final intake = await _Intake.start();
+          final intake = _Intake();
           addTearDown(intake.close);
           final sdk = DatadogFlags();
           addTearDown(sdk.disable);
-          await sdk.enable(configuration: intake.configuration(enabled: true));
+          await sdk.enable(configuration: configuration(intake, enabled: true));
           final client = sdk.sharedClient();
           await client.initialize(context(!control));
           final release = Completer<void>();
@@ -495,12 +556,13 @@ void main() {
   test(
     'exposure tracking remains disabled when the attribute is present',
     () async {
-      final intake = await _Intake.start();
+      final intake = _Intake();
       addTearDown(intake.close);
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
       await sdk.enable(
-        configuration: intake.configuration(
+        configuration: configuration(
+          intake,
           enabled: true,
           trackExposures: false,
         ),
@@ -531,29 +593,6 @@ class _Intake {
     0,
     (count, event) => count + (event['evaluation_count'] as int),
   );
-
-  static Future<_Intake> start() async => _Intake();
-
-  DatadogFlagsConfiguration configuration({
-    bool enabled = false,
-    bool trackExposures = true,
-    DatadogFlagsStore? store,
-  }) => DatadogFlagsConfiguration(
-    datadogConfig: const DatadogFlagsConfig(
-      clientToken: 'local-test-token',
-      env: 'local-test',
-      site: DatadogFlagsSite.us1,
-    ),
-    customFlagsEndpoint: endpoint('/assignments'),
-    customExposureEndpoint: endpoint('/exposures'),
-    customEvaluationEndpoint: endpoint('/evaluations'),
-    enableEvaluationTelemetryOptOutParameter: enabled,
-    trackExposures: trackExposures,
-    store: store,
-    httpClient: client,
-  );
-
-  Uri endpoint(String path) => Uri.parse('https://flags.test$path');
 
   Future<http.Response> _handle(http.Request request) async {
     final body = request.body;

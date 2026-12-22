@@ -16,6 +16,24 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  DatadogFlagsConfiguration configuration(
+    _Intake intake, {
+    bool enabled = false,
+    DatadogFlagsStore? store,
+  }) => DatadogFlagsConfiguration(
+    datadogConfig: const DatadogFlagsConfig(
+      clientToken: 'local-test-token',
+      env: 'local-test',
+      site: DatadogFlagsSite.us1,
+    ),
+    customFlagsEndpoint: Uri.parse('https://flags.test/assignments'),
+    customExposureEndpoint: Uri.parse('https://flags.test/exposures'),
+    customEvaluationEndpoint: Uri.parse('https://flags.test/evaluations'),
+    enableEvaluationTelemetryOptOutParameter: enabled,
+    store: store,
+    httpClient: intake.client,
+  );
+
   const key = FlagsEvaluationContext.evaluationTelemetryOptOutKey;
 
   // Only the exact key with boolean true opts out.
@@ -35,7 +53,7 @@ void main() {
       final intake = _Intake();
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(
         FlagsEvaluationContext(targetingKey: 'user', attributes: attributes),
@@ -56,7 +74,7 @@ void main() {
     final sdk = DatadogFlags();
     addTearDown(sdk.disable);
     await sdk.enable(
-      configuration: intake.configuration(enabled: true, store: store),
+      configuration: configuration(intake, enabled: true, store: store),
     );
     final client = sdk.sharedClient();
     await client.initialize(
@@ -83,7 +101,7 @@ void main() {
     final intake = _Intake();
     final sdk = DatadogFlags();
     addTearDown(sdk.disable);
-    await sdk.enable(configuration: intake.configuration(enabled: true));
+    await sdk.enable(configuration: configuration(intake, enabled: true));
     final client = sdk.sharedClient();
     await client.initialize(
       const FlagsEvaluationContext(attributes: {key: true}),
@@ -101,7 +119,7 @@ void main() {
         ..assignmentStatus = site == 'providerNotReady' ? 400 : 200;
       final sdk = DatadogFlags();
       addTearDown(sdk.disable);
-      await sdk.enable(configuration: intake.configuration(enabled: true));
+      await sdk.enable(configuration: configuration(intake, enabled: true));
       final client = sdk.sharedClient();
       await client.initialize(
         const FlagsEvaluationContext(
@@ -141,23 +159,6 @@ class _Intake {
   int get evaluationCount => evaluations.fold<int>(
     0,
     (count, event) => count + (event['evaluation_count'] as int),
-  );
-
-  DatadogFlagsConfiguration configuration({
-    bool enabled = false,
-    DatadogFlagsStore? store,
-  }) => DatadogFlagsConfiguration(
-    datadogConfig: const DatadogFlagsConfig(
-      clientToken: 'local-test-token',
-      env: 'local-test',
-      site: DatadogFlagsSite.us1,
-    ),
-    customFlagsEndpoint: Uri.parse('https://flags.test/assignments'),
-    customExposureEndpoint: Uri.parse('https://flags.test/exposures'),
-    customEvaluationEndpoint: Uri.parse('https://flags.test/evaluations'),
-    enableEvaluationTelemetryOptOutParameter: enabled,
-    store: store,
-    httpClient: client,
   );
 
   Future<http.Response> _handle(http.Request request) async {
