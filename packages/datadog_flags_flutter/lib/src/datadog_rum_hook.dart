@@ -7,10 +7,12 @@ import 'package:datadog_flags/datadog_flags.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'package:openfeature_dart_client_sdk/openfeature_dart_client_sdk.dart';
 
-/// Adds successful OpenFeature evaluations to the active Datadog RUM view.
+/// Adds successful OpenFeature evaluations to the active Datadog RUM view,
+/// except evaluations whose context opted out of evaluation telemetry.
 ///
 /// Skips evaluations for which [DatadogProvider.isTrackedEvaluation] is
-/// false, which are those of a provider created with `trackEvaluations: false`.
+/// false: those of a provider created with `trackEvaluations: false`, and
+/// those whose context opted out of evaluation telemetry.
 ///
 /// Register with [OpenFeatureAPI.addHooks] and register again after shutdown.
 /// Client hooks apply only to that client object; [OpenFeatureAPI.getClient]

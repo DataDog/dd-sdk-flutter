@@ -37,6 +37,11 @@ import 'flags_runtime.dart';
 /// Set [strictContextSwitchingAttribute] to `true` in the evaluation context's
 /// attributes to withhold assignments during attribute changes and failed loads.
 /// The provider removes this attribute from assignment requests and telemetry.
+///
+/// When evaluation telemetry opt-out is enabled, a same-subject decision
+/// applies immediately, including while reconciliation is pending or after it
+/// fails. Switching subjects keeps an opted-out subject suppressed until
+/// assignments for the next subject are installed.
 final class DatadogProvider
     implements
         openfeature.FeatureProvider,
@@ -150,7 +155,8 @@ final class DatadogProvider
   /// report [details].
   ///
   /// Returns false for evaluations of a provider created with
-  /// `trackEvaluations: false`, and true for all other evaluations. Call it
+  /// `trackEvaluations: false`, and for evaluations whose context opted out of
+  /// evaluation telemetry. Returns true for all other evaluations. Call it
   /// from a `finallyAfter` hook with the details that the hook receives.
   static bool isTrackedEvaluation(
     openfeature.FlagEvaluationDetails<Object> details,
@@ -211,10 +217,15 @@ final class DatadogProvider
                 )))) {
       _withholdActiveAssignments();
     }
-    if (_activeRuntime ?? _retainedRuntime case final previous?
-        when (previous.client.evaluationContext?.targetingKey ?? '') !=
-            requested.targetingKey) {
-      previous.client.cancelPendingLoad();
+    if (_activeRuntime ?? _retainedRuntime case final previous?) {
+      if ((previous.client.evaluationContext?.targetingKey ?? '') ==
+          requested.targetingKey) {
+        // A same-subject telemetry decision applies before its assignments
+        // load, as in the iOS and Android SDKs.
+        previous.client.applyTelemetryPolicy(requested);
+      } else {
+        previous.client.cancelPendingLoad();
+      }
     }
     _events.add(
       openfeature.ProviderEvent(
@@ -330,7 +341,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -353,7 +364,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -376,7 +387,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -399,7 +410,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
     return _resolution(
       _admit(
@@ -422,7 +433,7 @@ final class DatadogProvider
   ) {
     final client = _activeRuntime?.client;
     if (client == null) {
-      return _notReady(defaultValue);
+      return _notReady(flagKey, defaultValue);
     }
 
     final details = _admit(
@@ -853,22 +864,26 @@ final class DatadogProvider
     String flagKey,
     ({FlagDetails<T> details, PendingExposure? exposure}) resolution,
   ) {
+    final details = resolution.details;
+    // Without a frame from the provider hook, nothing records the exposure or
+    // the opt-out.
+    final frame = switch (_exposureFrames.lastOrNull) {
+      final frame? when frame.flagKey == flagKey => frame,
+      _ => null,
+    };
+    frame?.telemetryOptedOut = details.evaluationTelemetryOptedOut;
     // Without an exposure, the provider hook records nothing: no intake
     // event, no cache entry, and no exposure verdict for ExposureHook.
     final exposure = trackExposures ? resolution.exposure : null;
-    final details = resolution.details;
     if (exposure == null) return details;
-    // Without a frame from the provider hook, nothing records the exposure.
-    if (_exposureFrames.lastOrNull case final frame?
-        when frame.flagKey == flagKey) {
-      frame.exposure = exposure;
-    }
+    frame?.exposure = exposure;
     return FlagDetails(
       key: details.key,
       value: details.value,
       variant: details.variant,
       reason: details.reason,
       error: details.error,
+      evaluationTelemetryOptedOut: details.evaluationTelemetryOptedOut,
       flagMetadata: {
         ...details.flagMetadata,
         datadogInternalDoLogMetadata: true,
@@ -892,7 +907,14 @@ final class DatadogProvider
     );
   }
 
-  openfeature.ResolutionDetails<T> _notReady<T extends Object>(T defaultValue) {
+  openfeature.ResolutionDetails<T> _notReady<T extends Object>(
+    String flagKey,
+    T defaultValue,
+  ) {
+    if (_exposureFrames.lastOrNull case final frame?
+        when frame.flagKey == flagKey) {
+      frame.telemetryOptedOut = _notReadyTelemetryOptedOut;
+    }
     return openfeature.ResolutionDetails(
       value: defaultValue,
       errorCode: _fatalMessage == null
@@ -902,6 +924,20 @@ final class DatadogProvider
           _fatalMessage ?? 'The Datadog provider has not loaded assignments.',
       reason: 'ERROR',
     );
+  }
+
+  // As in the iOS and Android SDKs, the requested subject's decision and the
+  // decision of withheld assignments both apply until the next subject
+  // installs.
+  bool get _notReadyTelemetryOptedOut {
+    if (!_configuration.enableEvaluationTelemetryOptOutParameter) return false;
+    if (_retainedRuntime?.client.evaluationTelemetryOptedOut ?? false) {
+      return true;
+    }
+    final control = _requestedContext
+        ?.datadogContext
+        .attributes[FlagsEvaluationContext.evaluationTelemetryOptOutKey];
+    return control is bool && control;
   }
 
   static Object? _immutableJsonValue(Object? value) {
@@ -977,6 +1013,7 @@ final class _ProviderRuntime {
 final class _ExposureFrame {
   final String flagKey;
   PendingExposure? exposure;
+  bool telemetryOptedOut = false;
 
   _ExposureFrame(this.flagKey);
 }
@@ -1010,8 +1047,9 @@ final class _ExposureAdmissionHook extends openfeature.HookAdapter {
     openfeature.HookHints hints,
   ) {
     markDatadogEvaluation(details);
-    if (!_trackEvaluations) _untrackedEvaluations[details] = true;
     final frame = context.hookData.remove(_frameKey);
+    final optedOut = frame is _ExposureFrame && frame.telemetryOptedOut;
+    if (!_trackEvaluations || optedOut) _untrackedEvaluations[details] = true;
     if (frame is! _ExposureFrame) return;
     _frames.remove(frame);
     final exposure = frame.exposure;
