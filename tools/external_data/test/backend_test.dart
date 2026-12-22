@@ -610,6 +610,34 @@ cd "$seed" && git commit -q --allow-empty -m other && git push -q "$store" snaps
       });
     }
 
+    test('runs git in English, whatever the locale', () async {
+      final hooks = Directory(p.join(directory.path, 'hooks'))..createSync();
+      final locale = File(p.join(directory.path, 'locale'));
+      final script = File(p.join(hooks.path, 'pre-push'))
+        ..writeAsStringSync('''#!/bin/sh
+printf %s "\$LC_ALL" > "${locale.path}"
+''');
+      await Process.run('chmod', ['+x', script.path]);
+      final localized = GitBackend(
+        logger: logger,
+        urlFor: (_) => Uri.file(store).toString(),
+        signCommits: false,
+        environment: {
+          ...identity,
+          'LANG': 'fr_FR.UTF-8',
+          'GIT_CONFIG_COUNT': '1',
+          'GIT_CONFIG_KEY_0': 'core.hooksPath',
+          'GIT_CONFIG_VALUE_0': hooks.path,
+        },
+      );
+
+      await localized.writeFiles(repo, 'snapshots', {
+        'flutter/a/a.png': bytes('a'),
+      }, message: 'm');
+
+      expect(locale.readAsStringSync(), 'C');
+    });
+
     test('stores the bytes as given, whatever core.autocrlf says', () async {
       final converting = GitBackend(
         logger: logger,
