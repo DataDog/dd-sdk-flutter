@@ -2,6 +2,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2025-Present Datadog, Inc.
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
@@ -39,6 +40,27 @@ class _TolerantGoldenFileComparator extends LocalFileComparator {
   /// It is expected to be between 0 and 1. Where 0 is no difference (the same image)
   /// and 1 is the maximum difference (completely different images).
   final double _precisionTolerance;
+
+  /// The golden images are git-ignored: they're stored in
+  /// DataDog/dd-mobile-session-replay-snapshots and pinned by
+  /// `external_data/session_replay_goldens.lock.json`, so explain how to get
+  /// a missing one instead of failing with a bare file error.
+  @override
+  Future<List<int>> getGoldenBytes(Uri golden) async {
+    final file = File.fromUri(basedir.resolveUri(golden));
+    if (!file.existsSync()) {
+      throw FlutterError(
+        'Golden file ${file.path} does not exist. Run '
+        '`melos external_data:fetch` from the repository root to download '
+        'the goldens, or, for a new golden, run '
+        '`flutter test golden_test --update-goldens` and then '
+        '`melos external_data:publish -- session_replay_goldens --from '
+        'packages/datadog_session_replay/example/golden_test/goldens`.',
+      );
+    }
+    return file.readAsBytes();
+  }
+
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {
     final ComparisonResult result = await GoldenFileComparator.compareLists(

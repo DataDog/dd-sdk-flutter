@@ -433,7 +433,13 @@ final class GitBackend extends _ReadingBackend {
       'git',
       arguments,
       workingDirectory: directory.path,
-      environment: {'GIT_TERMINAL_PROMPT': '0', ...environment},
+      environment: {
+        'GIT_TERMINAL_PROMPT': '0',
+        // Git translates its messages, and transient errors are recognized by
+        // their English text.
+        'LC_ALL': 'C',
+        ...environment,
+      },
     );
     final stdout = process.stdout.fold(
       BytesBuilder(),
