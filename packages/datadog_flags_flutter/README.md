@@ -57,8 +57,9 @@ final enabled = api.getClient().getBooleanValue('checkout.enabled', false);
 
 The hook adds the variant from a successful evaluation to the active RUM view.
 It runs in the OpenFeature `finally` stage and tags only the final result.
-It skips errors, results without a variant, and evaluations from a
-`DatadogProvider` created with `trackEvaluations: false`.
+It skips errors, results without a variant, evaluations from a
+`DatadogProvider` created with `trackEvaluations: false`, and evaluations whose
+context opted out of evaluation telemetry.
 Register it with `OpenFeatureAPI.addHooks`, and register it again after shutdown.
 A hook registered on a client applies only to that client object.
 Each `getClient()` call returns a new client.
@@ -110,19 +111,38 @@ For successful evaluations, details report `CACHED` when the installed assignmen
 were restored from the configured store, including an in-memory store. After a
 network response replaces those assignments, details report the response reason.
 
-## Evaluation Telemetry Opt-Out
+## Evaluation telemetry opt-out
 
 Enable `enableEvaluationTelemetryOptOutParameter` in `DatadogFlagsConfiguration`
 to let your application suppress evaluation telemetry for selected subjects.
 Set `dd_evaluation_telemetry_opt_out` to boolean `true` in their OpenFeature
-`EvaluationContext.attributes`. The option defaults to false; missing, false,
-null, string, and other attribute values preserve telemetry.
+`EvaluationContext.attributes`. Use
+`FlagsEvaluationContext.evaluationTelemetryOptOutKey` for the attribute name.
+The option defaults to false. Missing, false, null, string, and other attribute
+values preserve telemetry.
+
+```dart
+await api.setEvaluationContextAndWait(
+  EvaluationContext(
+    targetingKey: 'user-123',
+    attributes: {FlagsEvaluationContext.evaluationTelemetryOptOutKey: true},
+  ),
+);
+```
 
 Opted-out evaluations preserve flag values and suppress new evaluation events,
-counts, and automatic annotations from `DatadogRumHook`. Assignment requests
-and exposure events still send the targeting key and attributes. To stop exposure
-events, set `trackExposures: false`. Previously recorded events and manual RUM
+counts, and automatic annotations from `DatadogRumHook`.
+
+Assignment requests, exposure events, and assignments saved in a configured
+`store` still include the targeting key and attributes. To stop exposure events,
+set `trackExposures: false`. Evaluation events recorded before the opt-out can
+still be sent, for example at the next flush or at `shutdown()`. Manual RUM
 annotations remain.
+
+A change for the same subject applies immediately, also while its assignments
+load or after the load fails. After a switch to another subject, an opted-out
+subject stays opted out until assignments for the next subject are installed.
+The iOS and Android SDKs use the same rules.
 
 See the API documentation for
 [`DatadogProvider`](https://pub.dev/documentation/datadog_flags/latest/datadog_flags/DatadogProvider-class.html)

@@ -37,7 +37,8 @@ class DatadogFlagsPluginConfiguration extends DatadogPluginConfiguration {
   final DatadogFlagsConfiguration flagsConfiguration;
 
   /// Whether successful flag evaluations should be added to the active RUM
-  /// view through [DatadogRum.addFeatureFlagEvaluation].
+  /// view through [DatadogRum.addFeatureFlagEvaluation]. Evaluations whose
+  /// context opted out of evaluation telemetry are not added.
   final bool rumIntegrationEnabled;
 
   /// Creates Flutter integration configuration for `datadog_flags`.
@@ -60,7 +61,8 @@ class DatadogFlagsPluginConfiguration extends DatadogPluginConfiguration {
 ///
 /// Use [sharedClient] to evaluate flags with the same API as the standalone
 /// `datadog_flags` package. Successful evaluations still emit exposure and
-/// flag-evaluation telemetry through `datadog_flags`; this plugin only adds the
+/// flag-evaluation telemetry through `datadog_flags`, except flag-evaluation
+/// telemetry for contexts that opted out; this plugin only adds the
 /// Flutter-specific setup and RUM feature flag tagging.
 @Deprecated(
   'Use DatadogProvider and DatadogRumHook. Removal is planned for the next major version.',
