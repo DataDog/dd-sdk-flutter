@@ -67,6 +67,10 @@ class DefaultDatadogFlagsClient
   bool get evaluationTelemetryOptedOut =>
       _repository.evaluationTelemetryOptedOut;
 
+  /// Applies the telemetry decision in [context] to the installed assignments.
+  void applyTelemetryPolicy(FlagsEvaluationContext context) =>
+      _repository.applyTelemetryPolicy(context);
+
   @override
   Future<void> initialize(FlagsEvaluationContext context) async {
     if (isShutdown) {

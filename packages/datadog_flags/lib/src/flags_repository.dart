@@ -118,19 +118,24 @@ class FlagsRepository {
 
   bool get isRestoredFromStore => _state?.restoredFromStore ?? false;
 
-  Future<void> initialize(FlagsEvaluationContext context) {
+  /// Applies the evaluation telemetry decision in [context] without loading
+  /// assignments.
+  void applyTelemetryPolicy(FlagsEvaluationContext context) {
     final control = context.attributes[_telemetryControl];
     _evaluationTelemetryOptedOut =
         enableEvaluationTelemetryOptOutParameter && control is bool && control;
-    if (enableEvaluationTelemetryOptOutParameter) {
-      _subjectTelemetryOptOut[context.targetingKey] =
-          _evaluationTelemetryOptedOut;
-      _subjectTelemetryOptOut.removeWhere(
-        (subject, _) =>
-            subject != context.targetingKey &&
-            subject != _state?.data.context.targetingKey,
-      );
-    }
+    if (!enableEvaluationTelemetryOptOutParameter) return;
+    _subjectTelemetryOptOut[context.targetingKey] =
+        _evaluationTelemetryOptedOut;
+    _subjectTelemetryOptOut.removeWhere(
+      (subject, _) =>
+          subject != context.targetingKey &&
+          subject != _state?.data.context.targetingKey,
+    );
+  }
+
+  Future<void> initialize(FlagsEvaluationContext context) {
+    applyTelemetryPolicy(context);
     _currentToken?.cancel();
     final token = _CancelToken();
     _currentToken = token;

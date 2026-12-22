@@ -38,10 +38,10 @@ import 'flags_runtime.dart';
 /// attributes to withhold assignments during attribute changes and failed loads.
 /// The provider removes this attribute from assignment requests and telemetry.
 ///
-/// When evaluation telemetry opt-out is enabled, an opted-out subject stays
-/// opted out until assignments for the next subject are installed. Await
-/// [openfeature.OpenFeatureAPI.setEvaluationContextAndWait] before evaluating
-/// with a newly selected policy.
+/// When evaluation telemetry opt-out is enabled, a same-subject decision
+/// applies immediately, including while reconciliation is pending or after it
+/// fails. Switching subjects keeps an opted-out subject suppressed until
+/// assignments for the next subject are installed.
 final class DatadogProvider
     implements
         openfeature.FeatureProvider,
@@ -217,10 +217,15 @@ final class DatadogProvider
                 )))) {
       _withholdActiveAssignments();
     }
-    if (_activeRuntime ?? _retainedRuntime case final previous?
-        when (previous.client.evaluationContext?.targetingKey ?? '') !=
-            requested.targetingKey) {
-      previous.client.cancelPendingLoad();
+    if (_activeRuntime ?? _retainedRuntime case final previous?) {
+      if ((previous.client.evaluationContext?.targetingKey ?? '') ==
+          requested.targetingKey) {
+        // A same-subject telemetry decision applies before its assignments
+        // load, as in the iOS and Android SDKs.
+        previous.client.applyTelemetryPolicy(requested);
+      } else {
+        previous.client.cancelPendingLoad();
+      }
     }
     _events.add(
       openfeature.ProviderEvent(
@@ -921,7 +926,9 @@ final class DatadogProvider
     );
   }
 
-  // Withheld assignments keep their opt-out until the next subject installs.
+  // As in the iOS and Android SDKs, the requested subject's decision and the
+  // decision of withheld assignments both apply until the next subject
+  // installs.
   bool get _notReadyTelemetryOptedOut {
     if (!_configuration.enableEvaluationTelemetryOptOutParameter) return false;
     if (_retainedRuntime?.client.evaluationTelemetryOptedOut ?? false) {
