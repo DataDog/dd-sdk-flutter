@@ -1,0 +1,17 @@
+{
+  "repo": "DataDog/rum-events-format",
+  "kind": "consumer",
+  "commit": "748d7fe6d0e36624b7ea64e26731e43e347637b5",
+  "source": "samples/session-replay/mobile",
+  "dest": "tools/sr_models_generator/.tmp/samples",
+  "files": {
+    "record/full-snapshot-record-with-composition-tree.json": "2503dbe178dedaa2c42803722027e1d3d337e9da00aaf14c2fa08c538debef2e",
+    "record/full-snapshot-record.json": "954e1ea5bb8141a53f654fa0dd45d548e44047a389526f50a68fe2bcf35fd9c3",
+    "record/has-focus-record.json": "aad0eb3b1e00f3f219a959fefd9cb0e4a1f9ce0c00c6b27b0c530d94b771e05d",
+    "record/incremental-snapshot-record-composition-tree-mutation.json": "aa8cde9a9833daed3132b473d1f6f3549922950e8f7af21acd80d123f9a84321",
+    "record/incremental-snapshot-record.json": "35acbc85be716cc2a654c8b67b221ad3bc6f537c32f39dc920a6c513bf5d27e5",
+    "record/metadata-record.json": "c72a0e361caba56c55561e0d915ae42b3e6d32469002b116a19c38571e02a44f",
+    "record/view-end-record.json": "071895ae1498f80c3356ee5d5aeb90a4b5e8e20153ec514c2dafc66d85b9c228",
+    "segment/segment.json": "0dcb260c8f00b1c8cb3d88652cf988997e5396c54c73fcc6d79048bfff94a0ae"
+  }
+}

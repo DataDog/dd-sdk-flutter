@@ -8,10 +8,8 @@ import 'package:checked_yaml/checked_yaml.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml_edit/yaml_edit.dart';
 
 import 'resolver.dart';
-import 'schema_source.dart';
 
 part 'config.g.dart';
 
@@ -26,7 +24,7 @@ part 'config.g.dart';
 )
 final class GeneratorConfig {
   GeneratorConfig({
-    required this.rumEventsFormat,
+    required this.schemas,
     required this.rootSchemas,
     required this.output,
     this.localSchemas,
@@ -34,8 +32,8 @@ final class GeneratorConfig {
     this.typePrefix,
     this.stripFromTitles,
     this.typeRenames,
-    this.file = '',
   }) {
+    schemas.checkNotBlank('schemas');
     if (rootSchemas.isEmpty) {
       throw ArgumentError.value(
         rootSchemas,
@@ -95,14 +93,13 @@ final class GeneratorConfig {
       );
     }
     return GeneratorConfig(
-      file: file,
-      rumEventsFormat: config.rumEventsFormat,
+      schemas: config.schemas,
       rootSchemas: config.rootSchemas,
       output: resolve(config.output),
       localSchemas: localSchemas,
       samples: switch (config.samples) {
         final samples? => Samples(
-          directory: samples.directory,
+          dataset: samples.dataset,
           output: resolve(samples.output),
         ),
         null => null,
@@ -113,19 +110,16 @@ final class GeneratorConfig {
     );
   }
 
-  /// The folder under which the schemas of [localSchemas] appear to the
-  /// rum-events-format schemas.
+  /// The folder under which the schemas of [localSchemas] appear to those of
+  /// the [schemas] dataset.
   static const localSchemasFolder = 'flutter';
 
-  /// The configuration file's path; not a setting.
-  @JsonKey(includeFromJson: false)
-  final String file;
-
+  /// The dataset of `external_data/` holding the schemas.
   @JsonKey(required: true)
-  final RumEventsFormat rumEventsFormat;
+  final String schemas;
 
-  /// Entry points of the schemas, relative to the rum-events-format root;
-  /// the schemas of [localSchemas] are under [localSchemasFolder].
+  /// Entry points of the schemas, relative to the [schemas] dataset; the
+  /// schemas of [localSchemas] are under [localSchemasFolder].
   @JsonKey(required: true)
   final List<String> rootSchemas;
 
@@ -145,10 +139,6 @@ final class GeneratorConfig {
   /// Generated name or schema location -> the name to use.
   final Map<String, String>? typeRenames;
 
-  String get repository => rumEventsFormat.repository;
-
-  String get commit => rumEventsFormat.commit;
-
   /// The `mounts` of a `SchemaLoader` that makes [localSchemas] available.
   Map<String, String> get schemaMounts => {localSchemasFolder: ?localSchemas};
 
@@ -158,64 +148,6 @@ final class GeneratorConfig {
     stripFromTitles: stripFromTitles ?? const NamingOptions().stripFromTitles,
     renames: typeRenames ?? const NamingOptions().renames,
   );
-
-  /// Browsable URL of the schemas at [commit], e.g.
-  /// `https://github.com/DataDog/rum-events-format/tree/<commit>`.
-  String sourceUrl(String commit) =>
-      '${repository.replaceFirst(RegExp(r'\.git$'), '')}/tree/$commit';
-
-  /// Pins [sha] in the configuration file, keeping its comments and layout.
-  void writeCommit(String sha) {
-    final source = File(file).readAsStringSync();
-    File(file).writeAsStringSync(replaceCommit(source, sha, file: file));
-  }
-
-  /// Returns [source] with the pinned commit replaced by [sha], keeping
-  /// its comments and layout.
-  static String replaceCommit(
-    String source,
-    String sha, {
-    required String file,
-  }) {
-    final updated = (YamlEditor(
-      source,
-    )..update(['rum_events_format', 'commit'], sha)).toString();
-    // Parsed again, so that an invalid SHA fails like in the file.
-    GeneratorConfig.parse(updated, file: file);
-    return updated;
-  }
-}
-
-/// The `rum_events_format` section: where the schemas come from.
-@immutable
-@JsonSerializable(
-  anyMap: true,
-  checked: true,
-  createToJson: false,
-  disallowUnrecognizedKeys: true,
-)
-final class RumEventsFormat {
-  RumEventsFormat({required this.repository, required this.commit}) {
-    repository.checkNotBlank('repository');
-    // The pin must be an exact commit, not a branch or tag that can move.
-    if (!isFullCommitSha(commit)) {
-      throw ArgumentError.value(
-        commit,
-        'commit',
-        'Must be a full 40-character commit SHA.',
-      );
-    }
-  }
-
-  factory RumEventsFormat.fromJson(Map json) => _$RumEventsFormatFromJson(json);
-
-  /// Git URL of rum-events-format.
-  @JsonKey(required: true)
-  final String repository;
-
-  /// Full SHA of the pinned commit.
-  @JsonKey(required: true)
-  final String commit;
 }
 
 /// The `samples` section: the rum-events-format samples written as Dart
@@ -228,16 +160,16 @@ final class RumEventsFormat {
   disallowUnrecognizedKeys: true,
 )
 final class Samples {
-  Samples({required this.directory, required this.output}) {
-    directory.checkNotBlank('directory');
+  Samples({required this.dataset, required this.output}) {
+    dataset.checkNotBlank('dataset');
     output.checkNotBlank('output');
   }
 
   factory Samples.fromJson(Map json) => _$SamplesFromJson(json);
 
-  /// The folder of the samples, relative to the rum-events-format root.
+  /// The dataset of `external_data/` holding the samples.
   @JsonKey(required: true)
-  final String directory;
+  final String dataset;
 
   /// Resolved against the configuration file's directory.
   @JsonKey(required: true)

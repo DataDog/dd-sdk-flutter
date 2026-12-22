@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 import 'package:sr_models_generator/sr_models_generator.dart';
 
 final _parser = ArgParser()
@@ -20,18 +21,12 @@ final _parser = ArgParser()
     help:
         'Fail if the generated models are not up to date with the pinned '
         'schemas, without writing them.',
-  )
-  ..addOption(
-    'ref',
-    valueHelp: 'branch, tag or SHA',
-    help:
-        'Pin this rum-events-format commit, or the one this branch or tag '
-        'points to now, and generate the models of its schemas.',
   );
 
 /// The usage information `--help` prints.
 final usage =
-    'Generates the Dart Session Replay models from rum-events-format.\n'
+    'Generates the Dart Session Replay models from the local copy of the\n'
+    'rum-events-format schemas. Download it with `melos external_data:fetch`.\n'
     '\n'
     'Usage: dart run sr_models_generator [options]\n'
     '\n'
@@ -43,15 +38,7 @@ final usage =
 GeneratorOptions? parseArguments(List<String> arguments) {
   final results = _parser.parse(arguments);
   if (results.flag('help')) return null;
-  final check = results.flag('check');
-  final ref = results.option('ref');
-  return switch (ref) {
-    '' => throw const FormatException('--ref needs a branch, tag or SHA.'),
-    _? when check => throw const FormatException(
-      '--ref and --check cannot be used together.',
-    ),
-    _ => (check: check, ref: ref),
-  };
+  return (check: results.flag('check'));
 }
 
 Future<void> main(List<String> arguments) async {
@@ -78,5 +65,11 @@ Future<void> main(List<String> arguments) async {
     exitCode = 64; // EX_USAGE
     return;
   }
-  exitCode = await runGenerator(options, directory: Directory.current.path);
+  final directory = Directory.current.path;
+  exitCode = await runGenerator(
+    options,
+    directory: directory,
+    // This package is in tools/sr_models_generator.
+    root: Directory(p.dirname(p.dirname(directory))),
+  );
 }

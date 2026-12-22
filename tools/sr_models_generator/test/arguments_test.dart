@@ -9,9 +9,8 @@ import '../bin/sr_models_generator.dart';
 void main() {
   // Arguments -> the options they give.
   final valid = {
-    <String>[]: (check: false, ref: null),
-    ['--check']: (check: true, ref: null),
-    ['--ref', 'master']: (check: false, ref: 'master'),
+    <String>[]: (check: false),
+    ['--check']: (check: true),
   };
   for (final MapEntry(key: arguments, value: options) in valid.entries) {
     test('parses [${arguments.join(' ')}]', () {
@@ -26,9 +25,6 @@ void main() {
   // Arguments -> the error they give.
   final invalid = {
     ['--nope']: 'Could not find an option named "--nope"',
-    ['--ref', 'master', '--check']:
-        '--ref and --check cannot be used together.',
-    ['--ref', '']: '--ref needs a branch, tag or SHA.',
   };
   for (final MapEntry(key: arguments, value: message) in invalid.entries) {
     test('rejects ${arguments.join(' ')}', () {
@@ -48,6 +44,5 @@ void main() {
   test('describes every option in the usage', () {
     expect(usage, contains('Usage: dart run sr_models_generator'));
     expect(usage, contains('--check'));
-    expect(usage, contains('--ref'));
   });
 }

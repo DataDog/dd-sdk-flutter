@@ -4,23 +4,24 @@
 
 import 'dart:io';
 
+import 'package:external_data/blob_cache.dart';
+import 'package:external_data/lockfile.dart';
 import 'package:path/path.dart' as p;
 import 'package:sr_models_generator/sr_models_generator.dart';
 import 'package:test/test.dart';
 
-import 'support/git.dart';
 import 'support/package_root.dart';
 
 void main() {
-  late Directory temp;
+  const commit = '0123456789abcdef0123456789abcdef01234567';
+  const otherCommit = 'fedcba9876543210fedcba9876543210fedcba98';
 
-  /// A package using the generator, with its `sr_models_generator.yaml`.
+  /// The repository, with its `external_data` lockfiles.
+  late Directory root;
+
+  /// A package of [root] using the generator, with its
+  /// `sr_models_generator.yaml`.
   late String package;
-
-  /// A fake rum-events-format, holding some resolver fixtures in
-  /// `schemas/`, and its only commit.
-  late String remote;
-  late String commit;
 
   late StringBuffer out;
   late StringBuffer err;
@@ -28,24 +29,44 @@ void main() {
   void writeConfig(String yaml) =>
       File(p.join(package, 'sr_models_generator.yaml')).writeAsStringSync(yaml);
 
-  /// Writes the package configuration, pinning [commit] unless [pin] says
-  /// otherwise; [extra] is appended.
+  /// Writes the package configuration; [extra] is appended.
   void configure({
-    String? pin,
-    List<String> roots = const ['schemas/shapes-schema.json'],
+    String dataset = 'test_schemas',
+    List<String> roots = const ['shapes-schema.json'],
     String extra = '',
   }) => writeConfig('''
-rum_events_format:
-  repository: $remote
-  commit: ${pin ?? commit}
+schemas: $dataset
 root_schemas:
 ${[for (final root in roots) '  - $root'].join('\n')}
 output: out/models.dart
 $extra''');
 
-  Future<int> run({bool check = false, String? ref}) => runGenerator(
-    (check: check, ref: ref),
+  File schema(String file) => File(p.join(root.path, 'data', 'schemas', file));
+
+  /// Pins the files in `data/<folder>` as the dataset `test_<folder>`.
+  void pin(String folder, {String at = commit}) {
+    final dest = Directory(p.join(root.path, 'data', folder));
+    final lockfile = Lockfile(
+      repo: 'DataDog/rum-events-format',
+      kind: DatasetKind.consumer,
+      commit: at,
+      source: 'upstream/$folder',
+      dest: 'data/$folder',
+      files: {
+        for (final file in dest.listSync(recursive: true).whereType<File>())
+          p.posix.joinAll(p.split(p.relative(file.path, from: dest.path))):
+              BlobCache.sha256OfBytes(file.readAsBytesSync()),
+      },
+    );
+    final file = Lockfile.fileOf(root, 'test_$folder');
+    file.parent.createSync(recursive: true);
+    lockfile.write(file);
+  }
+
+  Future<int> run({bool check = false}) => runGenerator(
+    (check: check),
     directory: package,
+    root: root,
     out: out,
     err: err,
   );
@@ -53,66 +74,41 @@ $extra''');
   String output() =>
       File(p.join(package, 'out', 'models.dart')).readAsStringSync();
 
-  /// Commits a change of [file] in the fake rum-events-format, replacing
-  /// [from] by [to], and returns the new commit.
-  String change(String file, String from, String to) {
-    final repository = p.join(temp.path, 'remote');
-    final schema = File(p.join(repository, 'schemas', file));
-    final changed = schema.readAsStringSync().replaceFirst(from, to);
-    expect(changed, isNot(schema.readAsStringSync()), reason: 'no change');
-    schema.writeAsStringSync(changed);
-    git(repository, ['commit', '--quiet', '-am', 'change']);
-    return git(repository, ['rev-parse', 'HEAD']);
-  }
-
-  /// A new rum-events-format commit adding `z` to SRPoint.
-  String addZ() => change(
-    'point-schema.json',
-    '"properties": {',
-    '"properties": {\n    "z": { "type": "integer" },',
-  );
-
   setUp(() async {
-    temp = Directory.systemTemp.createTempSync('sr_runner_test');
+    root = Directory.systemTemp.createTempSync('sr_runner_test');
     final fixtures = p.join(
       await packageRoot(),
       'test',
       'fixtures',
       'resolver',
     );
-    final repository = p.join(temp.path, 'remote');
-    Directory(p.join(repository, 'schemas')).createSync(recursive: true);
     for (final file in ['shapes-schema.json', 'point-schema.json']) {
       File(
         p.join(fixtures, file),
-      ).copySync(p.join(repository, 'schemas', file));
+      ).copySync((schema(file)..parent.createSync(recursive: true)).path);
     }
-    File(
-      p.join(repository, 'schemas', 'bad-schema.json'),
+    schema(
+      'bad-schema.json',
     ).writeAsStringSync('{"title": "Bad", "type": "object", "anyOf": []}');
     for (final (path, json) in [
       ('a.json', '{"id": 1}\n'),
       ('sub/b.json', '{"id": 2}\n'),
       ('quote.json', '{"text": "\'\'\'"}\n'),
     ]) {
-      File(p.join(repository, 'samples', path))
+      File(p.join(root.path, 'data', 'samples', path))
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(json);
     }
-    gitInit(repository);
-    git(repository, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
-    git(repository, ['add', '.']);
-    git(repository, ['commit', '--quiet', '-m', 'schemas']);
-    commit = git(repository, ['rev-parse', 'HEAD']);
-    remote = Uri.directory(repository).toString();
+    pin('schemas');
+    pin('samples');
 
-    package = p.join(temp.path, 'package');
+    package = p.join(root.path, 'package');
     Directory(package).createSync();
     out = StringBuffer();
     err = StringBuffer();
   });
 
-  tearDown(() => temp.deleteSync(recursive: true));
+  tearDown(() => root.deleteSync(recursive: true));
 
   group('generating', () {
     setUp(configure);
@@ -121,7 +117,6 @@ $extra''');
       expect(await run(), 0);
       expect(
         out.toString(),
-        'Fetching $remote at $commit...\n'
         'Wrote 5 types to ${p.relative(p.join(package, 'out', 'models.dart'))}, '
         'from rum-events-format ${commit.substring(0, 7)}.\n',
       );
@@ -141,7 +136,7 @@ $extra''');
         '//',
         '// GENERATED CODE - DO NOT MODIFY BY HAND.',
         '// Generated by tools/sr_models_generator from the schemas at',
-        '// ${remote.replaceFirst(RegExp(r'\.git$'), '')}/tree/$commit',
+        '// https://github.com/DataDog/rum-events-format/tree/$commit/upstream/schemas',
       ]);
     });
 
@@ -164,11 +159,11 @@ $extra''');
 {
   "title": "Note",
   "type": "object",
-  "properties": { "at": { "\$ref": "../schemas/point-schema.json" } }
+  "properties": { "at": { "\$ref": "../point-schema.json" } }
 }
 ''');
       configure(
-        roots: ['schemas/shapes-schema.json', 'flutter/note-schema.json'],
+        roots: ['shapes-schema.json', 'flutter/note-schema.json'],
         extra: 'local_schemas: schemas\n',
       );
 
@@ -210,8 +205,7 @@ $extra''');
         expect(
           err.toString(),
           '$path is not up to date with rum-events-format $short: it differs '
-          'from line 5. Run `dart run sr_models_generator` in '
-          'tools/sr_models_generator to generate it.\n',
+          'from line 5. Run `melos run generate:sr_models` to generate it.\n',
         );
         expect(output(), edited);
       },
@@ -222,7 +216,7 @@ $extra''');
       () async {
         await run();
         final before = output();
-        configure(pin: addZ());
+        pin('schemas', at: otherCommit);
 
         expect(await run(check: true), 1);
         expect(err.toString(), contains('is not up to date'));
@@ -234,89 +228,16 @@ $extra''');
       expect(await run(check: true), 1);
       expect(
         err.toString(),
-        '$path does not exist. Run `dart run sr_models_generator` in '
-        'tools/sr_models_generator to generate it.\n',
+        '$path does not exist. Run `melos run generate:sr_models` to generate '
+        'it.\n',
       );
       expect(Directory(p.join(package, 'out')).existsSync(), isFalse);
     });
   });
 
-  group('ref', () {
-    late String config;
-
-    String pinned() => GeneratorConfig.load(config).commit;
-
-    setUp(() {
-      config = p.join(package, 'sr_models_generator.yaml');
-      configure();
-    });
-
-    // How the new commit is named -> the ref to pass.
-    final refs = <String, String Function(String)>{
-      'a branch': (_) => 'master',
-      'a tag': (sha) {
-        git(p.join(temp.path, 'remote'), ['tag', 'v2', sha]);
-        return 'v2';
-      },
-      'a SHA': (sha) => sha,
-    };
-    for (final MapEntry(key: kind, value: refOf) in refs.entries) {
-      test('pins the commit of $kind and generates its models', () async {
-        final before = File(config).readAsStringSync();
-        final sha = addZ();
-
-        expect(await run(ref: refOf(sha)), 0, reason: '$err');
-
-        expect(pinned(), sha);
-        expect(
-          File(config).readAsStringSync(),
-          before.replaceFirst(commit, sha),
-        );
-        expect(output(), contains('  final int? z;'));
-        expect(
-          out.toString(),
-          contains(
-            'Pinned rum-events-format ${sha.substring(0, 7)}, '
-            'was ${commit.substring(0, 7)}.\n',
-          ),
-        );
-      });
-    }
-
-    test('says when the pin stays the same', () async {
-      expect(await run(ref: commit), 0);
-      expect(pinned(), commit);
-      expect(
-        out.toString(),
-        contains(
-          'rum-events-format stays pinned at ${commit.substring(0, 7)}.\n',
-        ),
-      );
-    });
-
-    test('keeps the pin when the new schemas cannot be generated', () async {
-      change('shapes-schema.json', '"type": "object",', '"anyOf": [],');
-
-      expect(await run(ref: 'master'), 1);
-
-      expect(
-        err.toString(),
-        contains('Invalid schema: Unsupported keyword "anyOf"'),
-      );
-      expect(pinned(), commit);
-      expect(File(p.join(package, 'out', 'models.dart')).existsSync(), isFalse);
-    });
-
-    test('keeps the pin when the ref does not exist', () async {
-      expect(await run(ref: 'no-such-branch'), 1);
-      expect(err.toString(), contains('Cannot get the schemas:'));
-      expect(pinned(), commit);
-    });
-  });
-
   group('samples', () {
     const section =
-        'samples:\n  directory: samples\n  output: out/samples.dart\n';
+        'samples:\n  dataset: test_samples\n  output: out/samples.dart\n';
     late String path;
 
     String samples() => File(path).readAsStringSync();
@@ -346,7 +267,7 @@ $extra''');
 
     test('name the commit and folder they come from', () async {
       await run();
-      expect(samples(), contains('/tree/$commit/samples\n'));
+      expect(samples(), contains('/tree/$commit/upstream/samples\n'));
       expect(samples(), contains('// GENERATED CODE - DO NOT MODIFY BY HAND.'));
     });
 
@@ -364,13 +285,13 @@ $extra''');
       );
     });
 
-    test('fail when the commit does not have their folder', () async {
-      configure(
-        extra: section.replaceFirst('directory: samples', 'directory: missing'),
-      );
+    test('fail when they are not downloaded', () async {
+      Directory(
+        p.join(root.path, 'data', 'samples'),
+      ).deleteSync(recursive: true);
 
       expect(await run(), 1);
-      expect(err.toString(), contains('The samples directory does not exist'));
+      expect(err.toString(), contains('a.json (missing)'));
       expect(File(p.join(package, 'out', 'models.dart')).existsSync(), isFalse);
     });
   });
@@ -379,12 +300,47 @@ $extra''');
   final failures = <String, (void Function(), String)>{
     'a missing configuration': (() {}, 'Configuration file not found'),
     'an invalid configuration': (() => writeConfig('- a'), 'Not a map'),
-    'a commit the repository does not have': (
-      () => configure(pin: 'f' * 40),
-      'Cannot get the schemas:',
+    'a dataset without a lockfile': (
+      () => configure(dataset: 'nope'),
+      'nope: no lockfile at',
+    ),
+    'an invalid lockfile': (
+      () {
+        configure();
+        Lockfile.fileOf(root, 'test_schemas').writeAsStringSync('{');
+      },
+      'Invalid lockfile',
+    ),
+    'a producer dataset': (
+      () {
+        configure();
+        Lockfile(
+          repo: 'DataDog/store',
+          kind: DatasetKind.producer,
+          branch: 'main',
+          prefix: 'flutter',
+          dest: 'data/schemas',
+          files: const {},
+        ).write(Lockfile.fileOf(root, 'test_schemas'));
+      },
+      'test_schemas: must be a consumer dataset',
+    ),
+    'schemas that are not downloaded': (
+      () {
+        configure();
+        schema('point-schema.json').deleteSync();
+      },
+      'point-schema.json (missing)',
+    ),
+    'schemas that do not match their lockfile': (
+      () {
+        configure();
+        schema('point-schema.json').writeAsStringSync('{}');
+      },
+      'point-schema.json (changed)',
     ),
     'an unsupported schema': (
-      () => configure(roots: ['schemas/bad-schema.json']),
+      () => configure(roots: ['bad-schema.json']),
       'Invalid schema: Unsupported keyword "anyOf"',
     ),
   };

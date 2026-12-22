@@ -11,17 +11,10 @@ import 'package:test/test.dart';
 import 'support/package_root.dart';
 
 void main() {
-  const sha = '0123456789abcdef0123456789abcdef01234567';
-  const otherSha = 'fedcba9876543210fedcba9876543210fedcba98';
-  const valid =
-      '''
-# Header comment.
-rum_events_format:
-  repository: https://example.com/rum-events-format.git
-  # The pinned commit.
-  commit: $sha  # trailing comment
+  const valid = '''
+schemas: test_schemas
 root_schemas:
-  - schemas/root-schema.json
+  - root-schema.json
 output: ../out/models.dart
 ''';
   final file = p.join('config', 'sr_models_generator.yaml');
@@ -43,10 +36,8 @@ output: ../out/models.dart
   group('parse', () {
     test('reads every setting', () {
       final config = GeneratorConfig.parse(valid, file: file);
-      expect(config.file, file);
-      expect(config.repository, 'https://example.com/rum-events-format.git');
-      expect(config.commit, sha);
-      expect(config.rootSchemas, ['schemas/root-schema.json']);
+      expect(config.schemas, 'test_schemas');
+      expect(config.rootSchemas, ['root-schema.json']);
       expect(config.localSchemas, isNull);
       expect(config.schemaMounts, isEmpty);
     });
@@ -82,10 +73,10 @@ type_renames:
 
     test('reads the samples, resolving their output against the file', () {
       final config = GeneratorConfig.parse(
-        '${valid}samples:\n  directory: samples/mobile\n  output: gen.dart\n',
+        '${valid}samples:\n  dataset: test_samples\n  output: gen.dart\n',
         file: file,
       );
-      expect(config.samples?.directory, 'samples/mobile');
+      expect(config.samples?.dataset, 'test_samples');
       expect(config.samples?.output, p.join('config', 'gen.dart'));
     });
 
@@ -98,39 +89,29 @@ type_renames:
       'invalid YAML': ('a: [', 'Expected node content'),
       'a document that is not a map': ('- a', 'Not a map'),
       'an unknown setting': ('${valid}type_prefx: DD\n', 'Unrecognized keys'),
-      'an unknown rum_events_format setting': (
-        valid.replaceFirst('  # The pinned commit.', '  branch: master'),
-        'Unrecognized keys: [branch]',
+      'missing schemas': (
+        without('schemas'),
+        'Required keys are missing: schemas.',
       ),
-      'a missing rum_events_format': (
-        'root_schemas: [x]\noutput: y\n',
-        'Required keys are missing: rum_events_format.',
-      ),
-      'a missing repository': (
-        without('repository'),
-        'Required keys are missing: repository.',
-      ),
-      'a missing commit': (
-        without('commit'),
-        'Required keys are missing: commit.',
+      'blank schemas': (
+        valid.replaceFirst('schemas: test_schemas', 'schemas: " "'),
+        '"schemas". Must not be blank.',
       ),
       'missing root_schemas': (
-        without(
-          'root_schemas',
-        ).replaceFirst('  - schemas/root-schema.json\n', ''),
+        without('root_schemas').replaceFirst('  - root-schema.json\n', ''),
         'Required keys are missing: root_schemas.',
       ),
       'empty root_schemas': (
         valid.replaceFirst(
-          'root_schemas:\n  - schemas/root-schema.json',
+          'root_schemas:\n  - root-schema.json',
           'root_schemas: []',
         ),
         '"root_schemas". Must not be empty.',
       ),
       'a root_schemas that is not a list': (
         valid.replaceFirst(
-          'root_schemas:\n  - schemas/root-schema.json',
-          'root_schemas: schemas/root-schema.json',
+          'root_schemas:\n  - root-schema.json',
+          'root_schemas: root-schema.json',
         ),
         'Unsupported value for "root_schemas"',
       ),
@@ -167,16 +148,16 @@ type_renames:
         '"type_renames". Must not be blank.',
       ),
       'samples without an output': (
-        '${valid}samples:\n  directory: samples\n',
+        '${valid}samples:\n  dataset: a\n',
         'Required keys are missing: output.',
       ),
       'an unknown samples setting': (
-        '${valid}samples:\n  directory: a\n  output: b\n  files: c\n',
+        '${valid}samples:\n  dataset: a\n  output: b\n  files: c\n',
         'Unrecognized keys: [files]',
       ),
-      'a blank samples directory': (
-        '${valid}samples:\n  directory: " "\n  output: b\n',
-        '"directory". Must not be blank.',
+      'a blank samples dataset': (
+        '${valid}samples:\n  dataset: " "\n  output: b\n',
+        '"dataset". Must not be blank.',
       ),
       'type_renames that is not a map': (
         '${valid}type_renames: [SRA]\n',
@@ -192,67 +173,12 @@ type_renames:
         );
       });
     }
-
-    for (final commit in ['master', 'v1.0.0', '748d7fe', sha.toUpperCase()]) {
-      test('fails when the commit is "$commit", not a full SHA', () {
-        expect(
-          () => GeneratorConfig.parse(
-            valid.replaceFirst(sha, commit),
-            file: file,
-          ),
-          throwsConfigException(
-            '"commit". Must be a full 40-character commit SHA.',
-          ),
-        );
-      });
-    }
   });
 
-  group('replaceCommit', () {
-    test('changes only the commit, keeping comments and layout', () {
-      final updated = GeneratorConfig.replaceCommit(
-        valid,
-        otherSha,
-        file: file,
-      );
-      expect(updated, valid.replaceFirst(sha, otherSha));
-      expect(GeneratorConfig.parse(updated, file: file).commit, otherSha);
-    });
-
-    for (final quote in ['"', "'"]) {
-      test('replaces a commit between $quote quotes', () {
-        final quoted = valid.replaceFirst(sha, '$quote$sha$quote');
-        final updated = GeneratorConfig.replaceCommit(
-          quoted,
-          otherSha,
-          file: file,
-        );
-        expect(GeneratorConfig.parse(updated, file: file).commit, otherSha);
-      });
-    }
-
-    test('rejects anything but a full SHA', () {
-      expect(
-        () => GeneratorConfig.replaceCommit(valid, 'master', file: file),
-        throwsConfigException('full 40-character commit SHA'),
-      );
-    });
-  });
-
-  group('load and writeCommit', () {
+  group('load', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('sr_config_test'));
     tearDown(() => dir.deleteSync(recursive: true));
-
-    test('read and update the file on disk', () {
-      final path = p.join(dir.path, 'sr_models_generator.yaml');
-      File(path).writeAsStringSync(valid);
-
-      GeneratorConfig.load(path).writeCommit(otherSha);
-
-      expect(File(path).readAsStringSync(), valid.replaceFirst(sha, otherSha));
-      expect(GeneratorConfig.load(path).commit, otherSha);
-    });
 
     test('mounts local_schemas, relative to the file, as "flutter"', () {
       Directory(p.join(dir.path, 'schemas')).createSync();
@@ -265,7 +191,7 @@ type_renames:
       expect(config.schemaMounts, {'flutter': p.join(dir.path, 'schemas')});
     });
 
-    test('load fails when the file does not exist', () {
+    test('fails when the file does not exist', () {
       expect(
         () => GeneratorConfig.load(p.join(dir.path, 'missing.yaml')),
         throwsConfigException('not found'),
@@ -294,12 +220,9 @@ type_renames:
       'SRIncrementalMutationDataRemoves': 'SRIncrementalRemove',
       'SRWireframeUpdateMutation': 'SRIncrementalUpdate',
     });
-    expect(
-      config.repository,
-      'https://github.com/DataDog/rum-events-format.git',
-    );
+    expect(config.schemas, 'session_replay_schemas');
     expect(config.rootSchemas, [
-      'schemas/session-replay-mobile-schema.json',
+      'mobile/segment-schema.json',
       'flutter/enriched-record-schema.json',
     ]);
     expect(config.localSchemas, p.join(root, 'schemas'));
@@ -313,7 +236,7 @@ type_renames:
         ),
       ),
     );
-    expect(config.samples?.directory, 'samples/session-replay/mobile');
+    expect(config.samples?.dataset, 'session_replay_samples');
     expect(
       config.samples?.output,
       p.normalize(
