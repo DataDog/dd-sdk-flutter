@@ -6,6 +6,7 @@
 library;
 
 export 'src/config.dart';
+export 'src/dataset.dart';
 export 'src/generator.dart';
 export 'src/model.dart';
 export 'src/printer.dart';
@@ -13,4 +14,3 @@ export 'src/resolver.dart';
 export 'src/runner.dart';
 export 'src/schema_loader.dart';
 export 'src/schema_node.dart';
-export 'src/schema_source.dart';

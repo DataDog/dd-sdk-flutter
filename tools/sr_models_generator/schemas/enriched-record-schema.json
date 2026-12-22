@@ -9,7 +9,7 @@
     "records": {
       "type": "array",
       "items": {
-        "$ref": "../schemas/session-replay/mobile/record-schema.json"
+        "$ref": "../mobile/record-schema.json"
       },
       "description": "Records enriched with further information."
     },

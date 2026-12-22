@@ -17,7 +17,7 @@ import 'schema_loader.dart';
 typedef GeneratedLibrary = ({String code, List<Definition> definitions});
 
 /// Generates the models of the [config]'s root schemas, read from
-/// [schemasRoot] (a rum-events-format checkout), as a formatted Dart
+/// [schemasRoot], as a formatted Dart
 /// library. [source] says where the schemas come from, in the header.
 Future<GeneratedLibrary> generateLibrary(
   GeneratorConfig config, {

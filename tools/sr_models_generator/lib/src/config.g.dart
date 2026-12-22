@@ -13,7 +13,7 @@ GeneratorConfig _$GeneratorConfigFromJson(Map json) => $checkedCreate(
     $checkKeys(
       json,
       allowedKeys: const [
-        'rum_events_format',
+        'schemas',
         'root_schemas',
         'output',
         'local_schemas',
@@ -22,13 +22,10 @@ GeneratorConfig _$GeneratorConfigFromJson(Map json) => $checkedCreate(
         'strip_from_titles',
         'type_renames',
       ],
-      requiredKeys: const ['rum_events_format', 'root_schemas', 'output'],
+      requiredKeys: const ['schemas', 'root_schemas', 'output'],
     );
     final val = GeneratorConfig(
-      rumEventsFormat: $checkedConvert(
-        'rum_events_format',
-        (v) => RumEventsFormat.fromJson(v as Map),
-      ),
+      schemas: $checkedConvert('schemas', (v) => v as String),
       rootSchemas: $checkedConvert(
         'root_schemas',
         (v) => (v as List<dynamic>).map((e) => e as String).toList(),
@@ -52,7 +49,6 @@ GeneratorConfig _$GeneratorConfigFromJson(Map json) => $checkedCreate(
     return val;
   },
   fieldKeyMap: const {
-    'rumEventsFormat': 'rum_events_format',
     'rootSchemas': 'root_schemas',
     'localSchemas': 'local_schemas',
     'typePrefix': 'type_prefix',
@@ -61,29 +57,15 @@ GeneratorConfig _$GeneratorConfigFromJson(Map json) => $checkedCreate(
   },
 );
 
-RumEventsFormat _$RumEventsFormatFromJson(Map json) =>
-    $checkedCreate('RumEventsFormat', json, ($checkedConvert) {
-      $checkKeys(
-        json,
-        allowedKeys: const ['repository', 'commit'],
-        requiredKeys: const ['repository', 'commit'],
-      );
-      final val = RumEventsFormat(
-        repository: $checkedConvert('repository', (v) => v as String),
-        commit: $checkedConvert('commit', (v) => v as String),
-      );
-      return val;
-    });
-
 Samples _$SamplesFromJson(Map json) =>
     $checkedCreate('Samples', json, ($checkedConvert) {
       $checkKeys(
         json,
-        allowedKeys: const ['directory', 'output'],
-        requiredKeys: const ['directory', 'output'],
+        allowedKeys: const ['dataset', 'output'],
+        requiredKeys: const ['dataset', 'output'],
       );
       final val = Samples(
-        directory: $checkedConvert('directory', (v) => v as String),
+        dataset: $checkedConvert('dataset', (v) => v as String),
         output: $checkedConvert('output', (v) => v as String),
       );
       return val;

@@ -197,6 +197,8 @@ build-flutter:
     - (cd tools/ci && dart test)
     - melos dartfmt_check
     - melos run analyze:dart
+    # The runner has no SSH key for GitHub, so external_data fetches over HTTPS.
+    - git config --global url."https://github.com/".insteadOf "git@github.com:"
     - melos run generate:sr_models:check
     - melos run unit_test:flutter
     - melos run golden_test:flutter

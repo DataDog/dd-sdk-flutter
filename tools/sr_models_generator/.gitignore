@@ -1,2 +1,4 @@
-# The rum-events-format checkout and other temporary files of the generator.
+# The rum-events-format schemas and samples, pinned by
+# external_data/session_replay_{schemas,samples}.lock.json at the repository
+# root, and other temporary files of the generator.
 .tmp/

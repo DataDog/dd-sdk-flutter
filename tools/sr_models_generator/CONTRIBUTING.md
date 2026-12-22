@@ -5,17 +5,19 @@ To regenerate the models or move the rum-events-format pin, see
 
 ## Design
 
-* **Single reference to rum-events-format.** The repository keeps only the
-  pinned rum-events-format commit, in `sr_models_generator.yaml`. The schemas
-  are fetched at that commit when generating, into the git-ignored `.tmp/`,
-  and are never committed.
+* **Schemas are external data.** The schemas and samples of rum-events-format
+  are `external_data` consumer datasets, named in `sr_models_generator.yaml`.
+  Their lockfiles pin the commit and the hash of every file, and
+  `melos external_data:fetch` copies them to the git-ignored `.tmp/`. The
+  generator reads these copies offline, and fails if they don't match their
+  lockfile.
 * **Schemas owned by this repository.** `schemas/` holds the schemas of data
   that is not in rum-events-format: `enriched-record-schema.json` describes
   the records as the plugin hands them to its iOS and Android code
   (`EnrichedRecordJSON.swift` and `EnrichedRecord.kt` read those keys). They
   appear to the rum-events-format schemas as the folder `flutter/`, so they
   refer to them with relative `$ref`s, e.g.
-  `../schemas/session-replay/mobile/record-schema.json`.
+  `../mobile/record-schema.json`.
 * **Fail loudly.** JSON Schema keywords outside the subset rum-events-format
   uses make the generator stop with an error, naming the schema file and
   position, so that no type is generated without part of its schema.
