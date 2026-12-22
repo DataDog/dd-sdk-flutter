@@ -53,7 +53,16 @@ This regenerates the jnigen bindings for every package that declares a `jnigen.y
 
 Flutter Session Replay uses "golden testing" to try to ensure that the SR wireframes remain consistent and are a reasonable representation of the widgets we capture. Each golden test captures a widget tree as SR wireframes, then renders the resulting wireframes using a Flutter `CustomPainter` called `WireframeCustomPainter`. The resulting render is captured and compared to a known good, "golden" image held in `example/golden_test/goldens`. This also allows us to look at the results of simple widget captures without needing to send them to Datadog intake for verification.
 
+The golden images are not committed to this repository. They are stored in [dd-mobile-session-replay-snapshots](https://github.com/DataDog/dd-mobile-session-replay-snapshots) and pinned by `external_data/session_replay_goldens.lock.json` at the repository root, which `example/golden_test/goldens` is filled from. See "External test data" in the [root CONTRIBUTING.md](../../CONTRIBUTING.md#external-test-data).
+
 To write a new Golden test, follow the examples in `example/golden_test/simple_widget_golden_test.dart`.
+
+Before running the golden tests, download the images. Run this again whenever the lockfile changes, for example after switching branches:
+
+```bash
+# from the repository root
+melos external_data:fetch
+```
 
 If you are making changes and need to test that you have not broken anything in the golden tests, you can run:
 
@@ -67,7 +76,11 @@ If you have made changes that require updating the golden images, run:
 ```bash
 # from ./example
 flutter test golden_test --update-goldens
+# from the repository root
+melos external_data:publish -- session_replay_goldens --from packages/datadog_session_replay/example/golden_test/goldens
 ```
+
+`publish` uploads the new images to the snapshots repository and updates the lockfile. It needs write access to that repository over SSH, and a git signing key. Commit the lockfile with your change. Run every golden test before publishing: it fails if an image of the lockfile is missing, unless you pass `--remove-missing` to remove a golden on purpose.
 
 ## Session Replay data models
 
