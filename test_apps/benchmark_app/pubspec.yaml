@@ -1,7 +1,7 @@
 name: benchmark_app
 description: Datadog Flutter SDK benchmark runner. A widget catalog with a Composition Tree section, driven by launch arguments.
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.0

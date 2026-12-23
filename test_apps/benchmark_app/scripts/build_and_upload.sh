@@ -46,7 +46,7 @@ mkdir -p "$artifacts"
 flutter_args=(
   --release
   --dart-define=BENCHMARK_BUILD_ID="$build_id"
-  --build-name=1.0.0
+  --build-name=1.0.1
 )
 
 if [[ "$platform" == "android" ]]; then
