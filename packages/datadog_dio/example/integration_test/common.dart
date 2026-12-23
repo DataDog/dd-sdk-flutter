@@ -15,6 +15,7 @@ Future<RecordingServerClient> startMockServer() async {
     return client;
   } else {
     if (_mockHttpServer == null) {
+      installCiHttpProxyOverrides();
       _mockHttpServer = RecordingHttpServer();
       unawaited(_mockHttpServer!.start());
     }
